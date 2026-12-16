@@ -1511,6 +1511,8 @@ pub fn get_settings() -> Value {
         "games": s.get("games").and_then(Value::as_bool).unwrap_or(false),
         "games_lol": s.get("games_lol").and_then(Value::as_bool).unwrap_or(true),
         "games_steam": s.get("games_steam").and_then(Value::as_bool).unwrap_or(true),
+        // 设置 → 功能：收支（侧栏出收支页，导入账单），默认关；0.3 以前就有，没设过的、已经导入过账单的算开
+        "money": s.get("money").and_then(Value::as_bool).unwrap_or_else(|| crate::bills::store_path().exists()),
         // 设置 → 通用 → 关于：新版本下好了弹窗提醒，默认开；关了只在头像上挂点
         "update_prompt": s.get("update_prompt").and_then(Value::as_bool).unwrap_or(true),
         // 棒喝的力度：off／low／medium／high／max／ultra，日总结、周总结多写一段狠话，默认 off（0.2.46 存的 true 算 medium）
@@ -1536,7 +1538,7 @@ pub fn get_settings() -> Value {
 #[cfg_attr(not(beayy_mobile), tauri::command)]
 pub fn save_settings(settings: Value) -> Result<(), String> {
     let mut s = read_settings_raw();
-    let map = [("gateway", "gateway"), ("model_segment", "summary_model"), ("model_daily", "daily_model"), ("repo_path", "repo_path"), ("blocklist", "blacklist"), ("onboarded", "onboarded"), ("relay_server", "relay_server"), ("sync_server", "sync_server"), ("transcribe_server", "transcribe_server"), ("speaker_name", "speaker_name"), ("model_mode", "model_mode"), ("map_mode", "map_mode"), ("sync_mode", "sync_mode"), ("sync_folder", "sync_folder"), ("map_provider", "map_provider"), ("summary_language", "summary_language"), ("ui_lang", "ui_lang"), ("roast", "roast"), ("summary_minutes", "summary_minutes"), ("games", "games"), ("games_lol", "games_lol"), ("games_steam", "games_steam"), ("update_prompt", "update_prompt"), ("summary_focus", "summary_focus"), ("summary_style", "summary_style"), ("summary_focus_section", "summary_focus_section"), ("summary_style_section", "summary_style_section"), ("summary_focus_pick", "summary_focus_pick"), ("summary_style_pick", "summary_style_pick"), ("summary_focus_templates", "summary_focus_templates"), ("summary_style_templates", "summary_style_templates")];
+    let map = [("gateway", "gateway"), ("model_segment", "summary_model"), ("model_daily", "daily_model"), ("repo_path", "repo_path"), ("blocklist", "blacklist"), ("onboarded", "onboarded"), ("relay_server", "relay_server"), ("sync_server", "sync_server"), ("transcribe_server", "transcribe_server"), ("speaker_name", "speaker_name"), ("model_mode", "model_mode"), ("map_mode", "map_mode"), ("sync_mode", "sync_mode"), ("sync_folder", "sync_folder"), ("map_provider", "map_provider"), ("summary_language", "summary_language"), ("ui_lang", "ui_lang"), ("roast", "roast"), ("summary_minutes", "summary_minutes"), ("games", "games"), ("games_lol", "games_lol"), ("games_steam", "games_steam"), ("money", "money"), ("update_prompt", "update_prompt"), ("summary_focus", "summary_focus"), ("summary_style", "summary_style"), ("summary_focus_section", "summary_focus_section"), ("summary_style_section", "summary_style_section"), ("summary_focus_pick", "summary_focus_pick"), ("summary_style_pick", "summary_style_pick"), ("summary_focus_templates", "summary_focus_templates"), ("summary_style_templates", "summary_style_templates")];
     let now = Utc::now().timestamp_millis();
     let mut at = s.get("settings_at").and_then(Value::as_object).cloned().unwrap_or_default();
     for (from, to) in map {

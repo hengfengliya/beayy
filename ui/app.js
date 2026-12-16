@@ -892,10 +892,10 @@ function renderSide() {
   // 手机版不采集，没有权限、暂停这些
   const bad = !st.mobile && (st.paused || !perm.accessibility || !perm.input_monitoring || !st.capturing);
   const dot = document.getElementById("dev-dot");
-  // 账单只在电脑上导入、存在电脑上，手机版没有收支页
+  // 收支是可选功能（设置 → 功能，默认关；导入过账单的算开）；账单只在电脑上导入、存在电脑上，手机版没有收支页
   const money = document.querySelector('#nav [data-page="money"]');
-  if (money) money.hidden = !!st.mobile;
-  // 游戏是可选功能（设置 → 功能，默认开），关了就不出现；手机版不放
+  if (money) money.hidden = !!st.mobile || !(S.settings && S.settings.money);
+  // 游戏是可选功能（设置 → 功能，默认关），关了就不出现；手机版不放
   const games = document.querySelector('#nav [data-page="games"]');
   if (games) games.hidden = !!st.mobile || !(S.settings && S.settings.games);
   if (dot) { dot.hidden = !bad; dot.title = st.paused ? tr("已暂停") : tr("没在记录或缺权限"); }
@@ -3968,7 +3968,9 @@ async function renderSettings() {
     // 可选的功能，默认都关；每台电脑各自开
     // 游戏：总开关默认关；打开后下面每款各一个开关，默认开
     const sub = cf.games ? `<div class="set-sub">${Object.entries(GM_GAMES).map(([k, v]) => setRow(esc(tr(v)), tr(GM_DESC[k]), `<button class="mx-switch" role="switch" data-game-on="${k}" aria-checked="${cf["games_" + k] !== false}" aria-label="${esc(tr(v))}"></button>`)).join("")}</div>` : "";
-    body = group(setRow(tr("游戏"), tr("侧栏出现「游戏」，记下面开着的游戏"), `<button class="mx-switch" role="switch" id="games-on" aria-checked="${!!cf.games}" aria-label="${tr("游戏")}"></button>`) + sub);
+    // 收支：默认关（导入过账单的算开）；关了只是侧栏不出现，导入过的账单留着
+    const money = setRow(tr("收支"), tr("侧栏出现「收支」，导入微信、支付宝账单看钱花在哪"), `<button class="mx-switch" role="switch" id="money-on" aria-checked="${!!cf.money}" aria-label="${tr("收支")}"></button>`);
+    body = group(setRow(tr("游戏"), tr("侧栏出现「游戏」，记下面开着的游戏"), `<button class="mx-switch" role="switch" id="games-on" aria-checked="${!!cf.games}" aria-label="${tr("游戏")}"></button>`) + sub) + group(money);
   } else {
     body = syncPanel(sy) + devicesPanel(devs || [], st) + (SS.storage ? storageView(SS.storage) : "");
   }
@@ -4004,6 +4006,7 @@ async function renderSettings() {
   }
   if (tab === "features") {
     on("games-on", async () => { await saveSome({ games: !cf.games }); renderSide(); renderSettings(); });
+    on("money-on", async () => { await saveSome({ money: !cf.money }); renderSide(); renderSettings(); });
     document.querySelectorAll("[data-game-on]").forEach((b) => (b.onclick = async () => { const k = "games_" + b.dataset.gameOn; await saveSome({ [k]: cf[k] === false }); renderSettings(); }));
   }
   if (tab === "record") {

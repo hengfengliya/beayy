@@ -743,7 +743,7 @@ mock = {
                      "sync_server": "https://sync.beayy.com", "default_sync_server": "https://sync.beayy.com", "sync_mode": "server", "sync_folder": "",
                      "icloud_folder": "/Users/demo/Library/Mobile Documents/com~apple~CloudDocs/Beayy",
                      "transcribe_server": "https://audio.beayy.com", "default_transcribe_server": "https://audio.beayy.com", "speaker_name": "我",
-                     "model_mode": "custom", "map_mode": "custom", "has_amap_key": False, "has_amap_js": False, "games": True},
+                     "model_mode": "custom", "map_mode": "custom", "has_amap_key": False, "has_amap_js": False, "games": True, "money": True},
     "llm_status": {"plan": None, "month": TODAY.isoformat()[:7], "llm": {"used": sum(u["in"] + u["out"] for u in usage if u["date"][:7] == TODAY.isoformat()[:7]), "quota": 20000000},
                    "asr": {"used": 0, "quota": 1800000}, "map": {"used": 86, "quota": 30000}},
     "get_rules": [{"id": "r1", "text": "23:00 以后不用手机", "enabled": True}, {"id": "r2", "text": "手机每天不超过 4 小时", "enabled": True},

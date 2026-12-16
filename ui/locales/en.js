@@ -1695,6 +1695,7 @@ window.I18N_EN = {
   "累计": "All time",
   "在 Windows 电脑的 Beayy 里也打开「游戏」，玩 Steam 游戏的时长会记在这里": "Turn on Games in Beayy on your Windows PC too, and the time you spend in Steam games shows up here",
   "侧栏出现「游戏」，记下面开着的游戏": "Adds Games to the sidebar and records the games turned on below",
+  "侧栏出现「收支」，导入微信、支付宝账单看钱花在哪": "Adds Money to the sidebar: import WeChat and Alipay statements to see where your money goes",
   "没开要记的游戏": "No games turned on",
   "Windows 上读客户端，记每一局的战绩": "Reads the client on Windows and records every match",
   "Windows 上记在玩哪款、每次玩了多久": "Records which game you play on Windows and how long each session lasts",
