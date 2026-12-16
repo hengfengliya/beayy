@@ -193,13 +193,14 @@ export function shapes(sk, mods = {}) {
     }
     return d;
   };
-  // 运动鞋：更大更高，整只上亮色、白色厚鞋底，缩小了也一眼看得出
+  // 运动鞋：更大更高，整只上亮色、深色厚鞋底，缩小了也一眼看得出；不运动的也有一道浅灰鞋底，免得脚和白底座糊成一片
   const shoe = mods.sporty ? [0.088, 0.064, 0.13] : [0.072, 0.046, 0.108];
   const footC = ["L", "R"].map((k) => add(L[k].toe, [0, mods.sporty ? 0.012 : 0, -0.012]));
   // 鞋底：离哪只脚近，就看是不是在那只鞋的下面一截（走路抬起的那只也有鞋底）
   const sole = (p) => {
     const c = Math.abs(p[0] - footC[0][0]) + Math.abs(p[2] - footC[0][2]) < Math.abs(p[0] - footC[1][0]) + Math.abs(p[2] - footC[1][2]) ? footC[0] : footC[1];
-    return p[1] < c[1] - shoe[1] * 0.05;
+    // 不运动的脚下半截埋在底座里：鞋底线抬到底座面上面一点才看得见
+    return p[1] < c[1] + shoe[1] * (mods.sporty ? -0.05 : 0.2);
   };
   const feet = (p) => {
     let d = 1e9;
@@ -332,7 +333,7 @@ function paint(pos, ao, parts) {
   return col;
 }
 
-export const COLORS = { clay: 0xe8dfd2, hairN: 0x2f3442, hairD: 0x7a4b2c, hair_: 0x4a443e, shoe: 0xe0694a, sole: 0x4a4540, accent: 0x7fa48f };
+export const COLORS = { clay: 0xe8dfd2, hairN: 0x2f3442, hairD: 0x7a4b2c, hair_: 0x4a443e, shoe: 0xe0694a, sole: 0x4a4540, soleClay: 0x857a6e, accent: 0x7fa48f };
 
 /** 一套网格：身体（含鞋、围巾）和头发两块。step 越小越细 */
 export function buildMeshes(code, mods = {}, step = 0.012) {
@@ -346,7 +347,7 @@ export function buildMeshes(code, mods = {}, step = 0.012) {
   const bn = normals(S.all, b.pos);
   const bc = paint(b.pos, occlusion(occ, b.pos, bn), [
     { f: S.body, color: hex(COLORS.clay) },
-    { f: S.feet, color: hex(mods.sporty ? COLORS.shoe : COLORS.clay), sole: mods.sporty ? S.sole : null, soleColor: hex(COLORS.sole) },
+    { f: S.feet, color: hex(mods.sporty ? COLORS.shoe : COLORS.clay), sole: S.sole, soleColor: hex(mods.sporty ? COLORS.sole : COLORS.soleClay) },
     { f: S.scarf, color: hex(mods.accent || COLORS.accent) },
   ]);
   const h = march(S.hair, S.headBox, step * 0.8);

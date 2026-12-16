@@ -3111,6 +3111,9 @@ async function shareType(btn) {
     const file = new File([blob], name + ".png", { type: "image/png" });
     if (NARROW.matches && navigator.canShare && navigator.canShare({ files: [file] })) {
       await navigator.share({ files: [file] }).catch(() => {});
+    } else if (TAURI && IS_ANDROID) {
+      // 安卓的网页视图没有 navigator.share：交给外壳弹系统的分享面板
+      await call("native_share_image", { name, png: c.toDataURL("image/png") });
     } else if (TAURI) {
       await call("save_share_image", { name, png: c.toDataURL("image/png") });
       note.textContent = tr("存到了下载文件夹");
@@ -3383,6 +3386,14 @@ async function renderRules() {
   const keepBtn = $app.querySelector('[data-act="keep"]');
   if (keepBtn) keepBtn.focus();
   document.getElementById("rules").onclick = async (e) => {
+    // 触屏没有悬停：点这条的文字，「改」「删除」才出来（别的条收起）
+    if (!e.target.closest("[data-act]") && matchMedia("(hover: none)").matches) {
+      const r = e.target.closest(".rule .mx-row"); if (!r) return;
+      const was = r.classList.contains("is-open");
+      $app.querySelectorAll(".rule .mx-row.is-open").forEach((x) => x.classList.remove("is-open"));
+      r.classList.toggle("is-open", !was);
+      return;
+    }
     const b = e.target.closest("[data-act]"); if (!b) return;
     const box = b.closest("[data-id]"), id = box.dataset.id, act = b.dataset.act;
     if (act === "edit") { RS.deleting = null; return ruleDialog(S.rules.find((r) => r.id === id), save); }
@@ -4288,7 +4299,7 @@ function aiBody(cf, st) {
   const seg = (id, list, cur) => `<div class="mx-seg" role="tablist" id="${id}">${list.map(([k, v]) => `<button role="tab" aria-selected="${k === cur}" class="${k === cur ? "is-on" : ""}" data-v="${k}">${v}</button>`).join("")}</div>`;
   return section(tr("总结"), setRow(tr("模型"), model, `<span class="btns">${mobile ? "" : `<button class="mx-btn mx-btn--text mx-btn--sm" id="c-usage">${tr("用量")}</button>`}${login}${smallBtn("c-model", tr("更改"))}</span>`)
       // 官方模型：画像单独记账，不占上面那份额度（新服务端才有这一项）
-      + (official && SS.llm && SS.llm.portrait && !SS.llm.error ? setRow(tr("画像"), [tr("不占模型额度"), officialDesc(SS.llm.portrait, tokText)].filter(Boolean).join(" · "), "") : "")
+      + (official && SS.llm && SS.llm.portrait && SS.llm.plan === "official" && !SS.llm.error ? /* 没开通的账号上面一行已经说了，不重复 */ setRow(tr("画像"), [tr("不占模型额度"), officialDesc(SS.llm.portrait, tokText)].filter(Boolean).join(" · "), "") : "")
       + setRow(tr("语言"), "", seg("sum-lang", SUM_LANGS, cf.summary_language || ""))
       + setRow(tr("棒喝"), tr("日总结、周总结多一段狠话，low 不带脏字"), seg("roast", ROASTS, cf.roast || "off"))
       + (mobile ? "" : setRow(tr("摘要关注点"), tuneDesc("focus"), smallBtn("c-focus", tr("更改"))) + setRow(tr("总结写法"), tuneDesc("style"), smallBtn("c-style", tr("更改")))))
@@ -4535,6 +4546,8 @@ async function renderSettings() {
   const host = setHost();
   host.innerHTML = (host === $app ? header(tr("设置")) : "") + `<div class="set-wrap">${tabs}<div class="form">${body}</div></div>`;
 
+  // 页签在窄屏上横滑：当前这个滑进视野（在「数据」页时看得见是哪一页）
+  { const st = document.getElementById("set-tabs"), on = st && st.querySelector(".is-on"); if (on && st.scrollWidth > st.clientWidth) { const a = on.getBoundingClientRect(), b = st.getBoundingClientRect(); st.scrollLeft += a.left - b.left - (b.width - a.width) / 2; } }
   document.getElementById("set-tabs").onclick = (e) => {
     const b = e.target.closest("[data-st]"); if (!b) return;
     SS.tab = b.dataset.st; try { localStorage.setItem("settings-tab", SS.tab); } catch (x) {}

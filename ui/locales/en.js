@@ -2057,7 +2057,6 @@ window.I18N_EN = {
   "满 7 天以后，先出这一周的画像；之后每周、每月、每年各出一份。": "After 7 days you get this week's portrait, then one each week, month and year.",
   "特点": "Trait",
   "生成中，大约一分钟…": "Generating, about a minute…",
-  "画像在电脑版上生成和查看": "Portraits are made and viewed on the computer",
   "看不出": "Unclear",
   "看对照": "See comparison",
   "稳定的你": "The steady you",

@@ -67,6 +67,10 @@ body { padding: 0; overflow: hidden; }
 .note { font-size: 13px; line-height: 17px; color: var(--ink-3); }
 .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 .mx-sec-head h2 { font-size: 15px; }
+/* 标题不折行；旁注放不下就换到下一行，靠右（英文旁注长，挤得「7 dimensions」断成两行） */
+.mx-sec-head { flex-wrap: wrap; row-gap: 2px; }
+.mx-sec-head h2 { white-space: nowrap; }
+.mx-sec-aside { text-align: right; }
 .mx-empty-inline { margin: 0; }
 /* 今天页「全面」：段与段之间只靠留白，不画分割线（2026-10-29 起；墨线这里是留白加细线） */
 .secs-plain > .mx-sec + .mx-sec { margin-top: var(--space-7); padding-top: 0; border-top: 0; }
@@ -522,6 +526,8 @@ button.mn-dl-row:hover { background: var(--hover); border-radius: var(--radius-m
 .rule.off .mx-row-name { color: var(--ink-3); }
 .rule .acts { display: flex; gap: 2px; opacity: 0; }
 .rule .mx-row:hover .acts, .rule .mx-row:focus-within .acts { opacity: 1; }
+/* 触屏：看不见的「改」「删除」不占地方（不然窄屏上规矩只剩一半宽）；点了这条才出来 */
+@media (hover: none) { .rule .acts { display: none; } .rule .mx-row.is-open .acts { display: flex; opacity: 1; } }
 .rule .mx-confirm { margin: 0 0 var(--space-3); }
 
 /* ---------- 设置 ---------- */
@@ -934,6 +940,8 @@ a.mx-btn { text-decoration: none; }
   .me .me-name { flex: none; font-size: 11px; line-height: 14px; } .me-sub, .me-chev { display: none; }  /* 不 flex:1，免得在竖排里撑高、把图标顶上去 */
   .body { height: auto; overflow: visible; }
   .page { max-width: none; padding: calc(16px + env(safe-area-inset-top)) 16px calc(88px + env(safe-area-inset-bottom)); }
+  /* 项目、类型两栏并排在手机上太窄（条只剩 40 点，数字顶出屏幕）：上下排 */
+  .work { grid-template-columns: minmax(0, 1fr); gap: var(--space-5); }
   /* 刘海那一条：滚上去的内容不从状态栏底下透出来 */
   body::before { content: ""; position: fixed; z-index: 19; left: 0; right: 0; top: 0; height: env(safe-area-inset-top); background: var(--page); pointer-events: none; }
   .mx-title { font-size: 24px; line-height: 32px; }
@@ -1174,3 +1182,5 @@ ol.up-notes li::before { content: counter(up) "."; position: absolute; left: 0; 
 
 /* 触屏：抽屉打开时关闭键拿到焦点，不画焦点框（读屏有自己的光标） */
 @media (pointer: coarse) { .me-dr-x:focus { outline: none; box-shadow: none; } }
+/* 触屏没有悬停：项目的「改」、地点时间线上的操作一直显示（不然点得到、看不见） */
+@media (hover: none) { .pj-row [data-pj-edit], .ptl-act { opacity: 1; } }

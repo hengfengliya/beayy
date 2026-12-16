@@ -109,6 +109,20 @@ class MainActivity : Activity() {
             }
             JSONObject.NULL
         }
+        // 16 型卡片分享：网页画好的 PNG 存进缓存，经 ShareProvider 给系统分享面板
+        "native_share_image" -> {
+            val png = android.util.Base64.decode(args.getString("png").substringAfter(","), android.util.Base64.DEFAULT)
+            val name = args.optString("name", "Beayy").replace(Regex("[^A-Za-z0-9._-]"), "_") + ".png"
+            val dir = java.io.File(cacheDir, "share").apply { mkdirs(); listFiles()?.forEach { it.delete() } }
+            java.io.File(dir, name).writeBytes(png)
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = "image/png"
+                putExtra(Intent.EXTRA_STREAM, ShareProvider.uri(packageName, name))
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            runOnUiThread { startActivity(Intent.createChooser(send, null)) }
+            JSONObject.NULL
+        }
         else -> throw RuntimeException(tr("手机没有这个功能：{cmd}", mapOf("cmd" to cmd)))
     }
 
