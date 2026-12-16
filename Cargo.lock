@@ -238,6 +238,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "beayy-profile"
+version = "0.2.65"
+dependencies = [
+ "chrono",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "beayy-remote"
 version = "0.2.65"
 dependencies = [

@@ -1304,6 +1304,12 @@ fn raw_days() -> HashSet<String> {
 
 #[cfg_attr(not(beayy_mobile), tauri::command(async))]
 pub fn get_day(date: String) -> Value {
+    get_day_opt(date, true)
+}
+
+/// online＝false 地点只用缓存、不问高德（画像补算几百天时用）
+#[cfg_attr(beayy_mobile, allow(dead_code))]
+pub(crate) fn get_day_opt(date: String, online: bool) -> Value {
     let repo = repo_path();
     let Ok(nd) = NaiveDate::parse_from_str(&date, "%Y-%m-%d") else { return Value::Null };
     let pack = pack_of(&repo, &date);
@@ -1345,7 +1351,7 @@ pub fn get_day(date: String) -> Value {
         // 手机记录从哪来：有安卓设备就是安卓自己传的（页面不提「等苹果传来」）
         "phone_kind": if fs::read_dir(default_root().join("devices")).map(|r| r.filter_map(|e| e.ok()).any(|e| e.file_name().to_string_lossy().starts_with("android-"))).unwrap_or(false) { "android" } else { "iphone" },
         "speech": speech_day(nd),
-        "places": places_day(nd),
+        "places": places_day_opt(nd, online),
         "health": crate::health::health_day(nd),
     })
 }

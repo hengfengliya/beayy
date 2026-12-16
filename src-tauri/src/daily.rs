@@ -154,7 +154,7 @@ fn secs_after(spans: &[(DateTime<Utc>, DateTime<Utc>)], from: DateTime<Utc>, to:
 }
 
 /// 一条规矩今天守没守住：（对照说明，是否守住；None＝还没到点或算不出）
-fn check(rule: &str, date: NaiveDate, day: &Value) -> (String, Option<bool>) {
+pub(crate) fn check(rule: &str, date: NaiveDate, day: &Value) -> (String, Option<bool>) {
     // 预算（「外卖每月不超过 1500」）：按账单算这个月到这天花了多少
     #[cfg(not(beayy_mobile))]
     if let Some(x) = crate::money::budget_check(rule, date) {
@@ -478,7 +478,7 @@ pub fn roast_preview(date: NaiveDate, level: Option<&str>, week: bool) -> Result
 }
 
 /// 总结里某一段（## 标题 下面到下一个 ## 之前）；没有或是空的就 None
-fn section_of(md: &str, title: &str) -> Option<String> {
+pub(crate) fn section_of(md: &str, title: &str) -> Option<String> {
     let head = format!("## {title}");
     let body: Vec<&str> = md.lines().skip_while(|l| l.trim_end() != head).skip(1).take_while(|l| !l.starts_with("## ")).collect();
     let t = body.join("\n").trim().to_string();
