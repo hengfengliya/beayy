@@ -58,3 +58,32 @@ WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
 ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ```
+
+## three.js（mrdoob/three.js）
+
+- 用到：「我」页 16 型卡上的 3D 小人（`ui/figure.js`、`ui/figure-sdf.js`）。`ui/vendor/three/` 里是 r171 的 `three.module.min.js`、`three.core.min.js` 原样；`examples/jsm/geometries/RoundedBoxGeometry.js` 和 `examples/jsm/environments/RoomEnvironment.js`（只把 `from 'three'` 改成相对路径）；`mc-tables.js` 是从 `examples/jsm/objects/MarchingCubes.js` 摘出的 edgeTable、triTable 两张表（Paul Bourke 公开的 Marching Cubes 查找表）。
+- 许可证：MIT，原文见 `ui/vendor/three/LICENSE`。
+
+```
+The MIT License
+
+Copyright © 2010-2024 three.js authors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+```

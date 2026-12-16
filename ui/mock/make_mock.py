@@ -1012,6 +1012,194 @@ def make_games():
     mock["get_game"] = {str(m["id"]): run("get_game", str(m["id"])) for m in ov["matches"][:40]}
 
 
+def make_me():
+    """「我」页：小舟的周、月、年画像和指标（全是编的）。假定小舟一年前就开始记，近 12 期都有读数；
+    样例只生成到 TODAY 前一天的每天值。10 月这期是手动提前出的（还没过完）。"""
+    import re
+    rnd = random.Random(1216)
+    first_data = TODAY - timedelta(days=38)
+    yest = TODAY - timedelta(days=1)
+
+    def wkey(d):
+        y, w, _ = d.isocalendar()
+        return f"{y}-W{w:02d}"
+
+    def period(key):
+        if "-W" in key:
+            y, w = key.split("-W")
+            s0 = date.fromisocalendar(int(y), int(w), 1)
+            return "week", s0, s0 + timedelta(days=6)
+        if len(key) == 7:
+            y, m = map(int, key.split("-"))
+            s0 = date(y, m, 1)
+            e = (date(y + (m == 12), m % 12 + 1, 1) - timedelta(days=1))
+            return "month", s0, e
+        return "year", date(int(key), 1, 1), date(int(key), 12, 31)
+
+    def prev_key(key):
+        kind, s0, _ = period(key)
+        d = s0 - timedelta(days=1)
+        return wkey(d) if kind == "week" else f"{d.year}-{d.month:02d}" if kind == "month" else str(d.year)
+
+    # 维度卡：(维度, 名字, 指标, 指标名, 单位, 数据源, 最少天数, 10 月的值, 平时 p25/p50/p75, 每期的抖动)
+    CARD = [
+        ("time", "时间投向", "time.computer_sec", "在电脑前", "sec", ["computer"], 3, 26800, (22000, 24500, 27500), 2200),
+        ("rhythm", "节律", "rhythm.sleep_onset", "入睡时刻", "clock", ["health"], 3, 48, (-8, 6, 18), 9),
+        ("focus", "专注", "focus.deep_blocks", "深度块", "count", ["computer", "summary"], 3, 2.6, (2.2, 2.45, 2.7), 0.2),
+        ("phone", "手机", "phone.pickups", "拿起次数", "count", ["phone"], 3, 74, (78, 84, 90), 5),
+        ("body", "身体", "body.sleep_sec", "睡眠时长", "sec", ["health"], 3, 24060, (24840, 25400, 25920), 500),
+        ("integrity", "言行一致", "rules.kept_ratio", "规矩守住率", "ratio", ["rules"], 3, 0.72, (0.70, 0.74, 0.77), 0.03),
+        ("place", "地点与探索", "place.out_share", "在外面", "ratio", ["places"], 3, 0.31, (0.24, 0.29, 0.34), 0.04),
+        ("social", "关系", "social.talk_sec", "说话时长", "sec", ["speech"], 3, None, None, 0),
+    ]
+    KIND_SCALE = {"week": 1.6, "month": 1.0, "year": 0.45}
+
+    def cards(key, shift):
+        kind, s0, e = period(key)
+        ks, out = KIND_SCALE[kind], []
+        days = [s0 + timedelta(days=i) for i in range((e - s0).days + 1)]
+        days = [d for d in days if first_data <= d <= yest]
+        for dim, name, mid, mname, unit, srcs, mind, v0, base, jit in CARD:
+            r = random.Random(sum(map(ord, key + dim)))
+            if v0 is None:
+                out.append({"dim": dim, "name": name, "metric": mid, "metric_name": mname, "unit": unit, "sources": srcs, "min_days": mind,
+                            "reading": {"status": "missing", "days": 0, "total": len(days), "coverage": 0}, "top": None,
+                            "series": [{"key": k, "value": None} for k in hist(key)], "daily": [{"date": d.isoformat(), "value": None} for d in days]})
+                continue
+            v = v0 + shift.get(dim, 0)
+            p25, p50, p75 = base
+            ser = []
+            ks_ = hist(key)
+            for i, k in enumerate(ks_):
+                if i == len(ks_) - 1:
+                    ser.append({"key": k, "value": round(v, 3)})
+                else:
+                    ser.append({"key": k, "value": round(p50 + r.uniform(-1, 1) * (p75 - p25) * 0.9 * ks + (i - 6) * jit * 0.05, 3)})
+            outside = "high" if v > p75 else "low" if v < p25 else None
+            prev = ser[-2]["value"]
+            daily = []
+            for d in days:
+                dv = v + r.gauss(0, jit * 1.4)
+                if unit == "ratio":
+                    dv = min(1, max(0, dv))
+                daily.append({"date": d.isoformat(), "value": round(dv, 3)})
+            reading = {"status": "ok", "value": round(v, 3), "days": len(days), "total": len(days), "coverage": 1.0,
+                       "base": {"n": 12, "p25": p25, "p50": p50, "p75": p75, "pct": 80 if outside == "high" else 15 if outside == "low" else 50, "outside": outside, "incl": False},
+                       "prev": prev, "delta": round(v - prev, 3)}
+            top = {"会员系统改版": 0.41, "《雾港》": 0.07, "周报和杂事": 0.12} if dim == "time" else None
+            out.append({"dim": dim, "name": name, "metric": mid, "metric_name": mname, "unit": unit, "sources": srcs, "min_days": mind,
+                        "reading": reading, "top": top, "series": ser, "daily": daily})
+        return out, days
+
+    def hist(key):
+        ks_ = [key]
+        for _ in range(11):
+            ks_.insert(0, prev_key(ks_[0]))
+        return ks_
+
+    def test(metric, name, unit, value, th, flip=False):
+        return {"metric": metric, "name": name, "unit": unit, "value": value, "threshold": th, "margin": None if value is None else round((th - value) if flip else (value - th), 3)}
+
+    def type16(rules_ok=True):
+        axes = [
+            {"key": "time", "name": "时段", "sides": [["N", "夜"], ["D", "昼"]], "side": "N", "tests": [test("rhythm.past_midnight_share", "过了 0 点才停的天", "ratio", 0.64, 0.5)]},
+            {"key": "focus", "name": "专注", "sides": [["D", "深"], ["W", "广"]], "side": "D", "tests": [test("focus.deep_blocks", "深度块", "count", 2.6, 1.5)]},
+            {"key": "rhythm", "name": "节律", "sides": [["S", "稳"], ["V", "变"]], "side": "V", "tests": [test("rhythm.sleep_onset_sd", "入睡时刻的波动", "min", 58, 45, True)]},
+            {"key": "rules", "name": "规矩", "sides": [["K", "守"], ["F", "随"]], "side": "K", "tests": [test("rules.kept_ratio", "规矩守住率", "ratio", 0.72, 0.7)]},
+        ]
+        if rules_ok:
+            return {"code": "NDVK", "name": "夜航船长", "candidates": [], "axes": axes}
+        axes[3].update(side=None, why="算得出的规矩不够 3 天", tests=[test("rules.kept_ratio", "规矩守住率", "ratio", None, 0.7)])
+        return {"code": "NDV_", "name": None, "candidates": ["夜航船长", "月下狂想家"], "axes": axes}
+
+    def ev(d, source, **k):
+        return {"date": d, "source": source, **k}
+
+    O = lambda i, dim, kind, text, conf, evs, first, streak: {"id": i, "dim": dim, "kind": kind, "text": text, "confidence": conf, "evidence": evs, "first_seen": first, "streak": streak, "stable": streak >= 3}
+    oct_obs = [
+        O("late-week-start", "rhythm", "change", "周日到周三睡得晚，周四起回到 00:10 前；晚睡的第二天，上午切换窗口的次数多一倍。", 0.82,
+          [ev("2026-10-05", "metric", metric="rhythm.sleep_onset", value=102), ev("2026-10-06", "metric", metric="focus.switches_per_hour", value=38),
+           ev("2026-10-12", "metric", metric="rhythm.sleep_onset", value=75), ev("2026-10-13", "hour", quote="上午一直在会员等级的表和聊天之间来回跳"),
+           ev("2026-10-15", "metric", metric="rhythm.sleep_onset", value=-2), ev("2026-10", "metric", metric="rhythm.sleep_onset", value=48)], "2026-10", 1),
+        O("gym-early", "body", "trait", "运动是你最有效的「早睡开关」：去健身房的晚上，入睡平均早 35 分钟。", 0.78,
+          [ev("2026-10-13", "metric", metric="body.exercise_min", value=52), ev("2026-10-14", "metric", metric="rhythm.sleep_onset", value=-14),
+           ev("2026-10-20", "metric", metric="body.exercise_min", value=48), ev("2026-10-21", "metric", metric="rhythm.sleep_onset", value=-22)], "2026-08", 3),
+        O("night-deep", "focus", "trait", "夜里最专注：深度块有六成出现在 21:00 以后，写《雾港》时一口气能写一个多小时。", 0.8,
+          [ev("2026-10", "metric", metric="focus.deep_night_share", value=0.61), ev("2026-10-18", "line", quote="晚上把第七章写完了，停不下来"),
+           ev("2026-10-25", "metric", metric="focus.longest_block_min", value=112)], "2026-07", 4),
+        O("search-first", "focus", "trait", "卡住的时候先查资料再动手，很少直接问人。", 0.62,
+          [ev("2026-10-09", "hour", quote="翻了三篇讲积分体系的文章"), ev("2026-10-22", "done", quote="自己把等级算法推了一遍")], "2026-08", 3),
+        O("cafe-saturday", "place", "change", "周六上午去街角咖啡写《雾港》，4 个周六去了 3 个，每次待两小时以上。", 0.74,
+          [ev("2026-10-10", "metric", metric="place.out_share", value=0.42), ev("2026-10-17", "line", quote="在咖啡馆写了两个半小时"), ev("2026-10-24", "metric", metric="place.out_share", value=0.4)], "2026-10", 1),
+        O("focus-gap", "rules", "contradiction", "「方向」里把《雾港》写成第一重点，实际投入排第三，只占 7%。", 0.7,
+          [ev("2026-10", "metric", metric="time.projects[《雾港》]", value=0.07), ev("2026-10", "rule", quote="《雾港》是这个季度最重要的事")], "2026-10", 1),
+        O("tiers-topic", "interest", "topic", "反复在想「会员等级怎么算才公平」，这个月有 6 天的摘要提到它。", 0.66,
+          [ev("2026-10-09", "hour", quote="会员等级怎么算才公平"), ev("2026-10-16", "done", quote="把等级和积分的关系画成了一张表")], "2026-10", 1),
+    ]
+    oct_obs[5]["feedback"] = {"verdict": "partial", "note": "重点是这季度，10 月本来就在赶改版", "key": "2026-10", "at": "2026-10-27T10:00:00Z"}
+    line = "夜里状态最好的人。这个月把白天几乎都给了会员系统改版，《雾港》挪到了周末；一去健身房，当晚就睡得早。"
+    bigfive_none = {"behavior": [], "self": None, "quiz_at": None, "compare": [
+        {"trait": k, "name": n, "self_level": None, "record_lean": l, "agree": None} for k, n, l in
+        [("O", "开放性", "high"), ("C", "尽责性", "mid"), ("E", "外向性", "low"), ("A", "宜人性", None), ("N", "神经质", "mid")]]}
+    selfs = {"O": "high", "C": "high", "E": "low", "A": "mid", "N": "mid"}
+    bigfive_done = {**bigfive_none, "self": {k: {"mean": 3.5, "score": 60, "level": v} for k, v in selfs.items()}, "quiz_at": "2026-10-28T09:00:00Z",
+                    "compare": [{**c, "self_level": selfs[c["trait"]], "agree": None if c["record_lean"] is None else selfs[c["trait"]] == c["record_lean"]} for c in bigfive_none["compare"]]}
+
+    def portrait(key, text, obs, t16):
+        kind, s0, e = period(key)
+        return {"v": 1, "kind": kind, "key": key, "from": s0.isoformat(), "to": min(e, yest).isoformat(), "version": 1,
+                "generated_at": f"{min(e, yest) + timedelta(days=1)}T01:10:00Z", "lang": "zh", "line": text, "observations": obs, "dropped": [],
+                "type16": t16, "bigfive": bigfive_none, "material_tokens": 9000, "usage": {}}
+
+    def shrink(obs, key, n):
+        out = []
+        for o in obs[:n]:
+            o = json.loads(json.dumps(o))
+            o.pop("feedback", None)
+            o["streak"] = max(1, o["streak"] - (1 if key < "2026-10" else 0))
+            o["stable"] = o["streak"] >= 3
+            out.append(o)
+        return out
+
+    specs = {
+        "2026-10": (line, oct_obs, type16(), {}),
+        "2026-09": ("夜里写东西、白天赶改版的人。九月节奏还稳，睡得比十月早，周末多半在家。", shrink(oct_obs[1:5], "2026-09", 4), type16(), {"rhythm": -40, "phone": 8}),
+        "2026-08": ("一个把夜晚留给自己的人。八月出门最多，去了 11 个新地方。", shrink(oct_obs[1:4], "2026-08", 3), type16(), {"rhythm": -30, "place": 0.08}),
+        "2026": ("一个白天给工作、夜里给小说的人。今年最大的变化是开始去健身房，九月起入睡明显规律。", shrink(oct_obs[1:5], "2026-11", 4), type16(), {"rhythm": -20}),
+        wkey(TODAY - timedelta(days=7)): ("这周是改版冲刺周：白天几乎都在会员系统上，夜里还是留给《雾港》。", oct_obs[:2] + oct_obs[4:5], type16(False), {"focus": 0.3}),
+        wkey(TODAY - timedelta(days=14)): ("一个周末去咖啡馆写作的人。这周健身两次，那两晚都在零点前睡着。", oct_obs[1:3], type16(False), {"rhythm": -25}),
+        wkey(TODAY - timedelta(days=21)): ("这周睡得晚，第二天上午容易在几个窗口之间来回切。", oct_obs[:1], type16(False), {"rhythm": 20}),
+    }
+    by_key, periods = {}, []
+    for key, (text, obs, t16, shift) in specs.items():
+        kind, s0, e = period(key)
+        cs, days = cards(key, shift)
+        partial = e >= TODAY
+        p = portrait(key, text, obs, t16)
+        by_key[key] = {"period": {"kind": kind, "from": s0.isoformat(), "to": e.isoformat(), "upto": min(e, yest).isoformat(), "partial": partial, "days": len(days) if kind == "week" else (len(days) if key == "2026-10" else 30 if kind == "month" else 280),
+                                  "sources": {"computer": len(days), "summary": len(days), "phone": len(days), "health": len(days), "places": max(0, len(days) - 3), "speech": 0}},
+                       "portrait": p, "fixes": 1 if key == "2026-10" else 0, "cards": cs, "type16": t16, "bigfive": bigfive_none, "bigfive_done": bigfive_done,
+                       # 小人这期的微调：10 月睡得少、写《雾港》最多；8 月运动多；W42 手机多
+                       "figure": {"phone": key == "2026-W42", "sleepy": key == "2026-10", "sporty": key == "2026-08", "project": "《雾港》" if key in ("2026-10", "2026-W43") else "会员系统改版"}}
+        periods.append({"key": key, "kind": kind, "from": s0.isoformat(), "to": e.isoformat(), "versions": [1], "line": text, "generated_at": p["generated_at"], "observations": len(obs), "code": t16["code"]})
+    rank = {"year": 2, "month": 1, "week": 0}
+    periods.sort(key=lambda x: (x["to"], rank[x["kind"]]), reverse=True)
+    reg = open(HERE.parent.parent / "crates/beayy-profile/src/registry.rs", encoding="utf-8").read()
+    metrics = {m: {"name": n, "unit": u} for m, n, u in re.findall(r'm\(\s*"([^"]+)",\s*\w+,\s*"([^"]+)",\s*"[^"]*",\s*\w+,\s*\d+,\s*"([^"]+)"', reg)}
+    mock["get_me"] = {"status": {"days": 38, "need": 7, "rules": True, "sources": {"computer": 38, "summary": 36, "phone": 38, "health": 38, "places": 35, "speech": 0}},
+                      "periods": periods, "by_key": by_key, "metrics": metrics}
+    mock["list_portraits"] = periods
+    bf = open(HERE.parent.parent / "crates/beayy-profile/src/bigfive.rs", encoding="utf-8").read()
+    items = re.findall(r'it\(\s*"([^"]+)",\s*"[^"]+",\s*"(\w)",\s*(true|false),?\s*\)', bf)
+    scale = re.findall(r'\("([^"]+)", "[^"]+"\)', bf[bf.index("pub const SCALE"):bf.index("];", bf.index("pub const SCALE"))])
+    traits = re.findall(r'\("(\w)", "([^"]+)"\)', bf[bf.index("pub const TRAITS"):bf.index("];", bf.index("pub const TRAITS"))])
+    mock["get_quiz"] = {"items": [{"n": i + 1, "text": t, "trait": k} for i, (t, k, _) in enumerate(items)], "scale": [{"value": i + 1, "text": t} for i, t in enumerate(scale)],
+                        "traits": [{"key": k, "name": n} for k, n in traits], "latest": None}
+    assert len(items) == 20 and len(scale) == 5 and len(traits) == 5, (len(items), len(scale), len(traits))
+    assert len(metrics) > 40, len(metrics)
+
+
+make_me()
 make_bills()
 make_games()
 

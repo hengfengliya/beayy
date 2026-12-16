@@ -13,7 +13,7 @@ use crate::day::DayMetrics;
 use crate::period::{Period, PeriodKind, PeriodMetrics};
 use crate::registry;
 use crate::type16::{Type16, NAMES};
-use chrono::NaiveDate;
+use chrono::{Datelike, NaiveDate};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
@@ -232,6 +232,41 @@ pub struct Check<'a> {
     pub texts: &'a BTreeMap<NaiveDate, DayText>,
 }
 
+/// 画像的维度对应指标登记表里的哪个维度
+fn reg_dim(dim: &str) -> &str {
+    if dim == "rules" {
+        "integrity"
+    } else {
+        dim
+    }
+}
+
+/// 这个维度这期有没有数据：登记表里这个维度至少一个读数算出来了（兴趣与想法看有没有原话）
+pub fn dim_has_data(dim: &str, pm: &PeriodMetrics, texts: &BTreeMap<NaiveDate, DayText>) -> bool {
+    if dim == "interest" {
+        return texts.values().any(|t| {
+            t.line.is_some()
+                || !t.done.is_empty()
+                || !t.hours.is_empty()
+                || !t.full.trim().is_empty()
+        });
+    }
+    let d = reg_dim(dim);
+    registry::METRICS
+        .iter()
+        .filter(|m| m.dim.key() == d)
+        .any(|m| {
+            pm.readings
+                .get(m.id)
+                .map(|r| {
+                    r.status == "ok"
+                        && (r.value.is_some()
+                            || r.map.as_ref().map(|x| !x.is_empty()).unwrap_or(false))
+                })
+                .unwrap_or(false)
+        })
+}
+
 /// 句子里不许出现的标签
 static LABELS: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)\bMBTI\b|\b[EI][NS][TF][JP](-[AT])?\b|九型人格|Enneagram|星座|人格类型|personality type")
@@ -368,6 +403,9 @@ pub fn check(o: &Observation, cx: &Check) -> Result<(), Why> {
     }
     if !DIMS.contains(&o.dim.as_str()) {
         return Err(why("维度认不出", o.dim.clone()));
+    }
+    if !dim_has_data(&o.dim, cx.pm, cx.texts) {
+        return Err(why("这个维度这期没有数据", o.dim.clone()));
     }
     if !KINDS.contains(&o.kind.as_str()) {
         return Err(why("类型认不出", o.kind.clone()));
@@ -562,6 +600,32 @@ pub fn settle(
             (o.confidence.min(confidence_cap(o.evidence.len(), cx.pm)) * 100.0).round() / 100.0;
         keep.push(o);
     }
+    // 只拿这期的汇总读数和基线、上期比的观察，只留置信度最高的一条
+    let pure = |o: &Observation| {
+        o.evidence
+            .iter()
+            .all(|e| e.source == "metric" && e.date == cx.pm.key)
+    };
+    let best = keep
+        .iter()
+        .filter(|o| pure(o))
+        .max_by(|a, b| {
+            a.confidence
+                .partial_cmp(&b.confidence)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        })
+        .map(|o| o.id.clone());
+    let (keep, extra): (Vec<Observation>, Vec<Observation>) = keep
+        .into_iter()
+        .partition(|o| !pure(o) || Some(&o.id) == best.as_ref());
+    for o in extra {
+        dropped.push(Dropped {
+            id: o.id,
+            text: o.text,
+            reason: "只和基线、上期比的观察只留一条".into(),
+            detail: String::new(),
+        });
+    }
     (keep, dropped)
 }
 
@@ -642,7 +706,7 @@ pub fn material(
     (text, n)
 }
 
-fn material_head(
+pub fn material_head(
     pm: &PeriodMetrics,
     days: &BTreeMap<NaiveDate, DayMetrics>,
     prev: &[&Portrait],
@@ -715,6 +779,14 @@ fn material_head(
                 .unwrap_or_else(|| "不判".into())
         );
     }
+    let empty: Vec<&str> = DIMS
+        .iter()
+        .copied()
+        .filter(|d| *d != "interest" && !dim_has_data(d, pm, &BTreeMap::new()))
+        .collect();
+    if !empty.is_empty() {
+        s += &format!("\n\n没有数据的维度（不要写）：{}", empty.join("、"));
+    }
     s += "\n\n## 每天的读数\n\n证据的 date 写那天的日期。列：日期";
     for c in DAY_COLS {
         let w = unit_word(c);
@@ -729,12 +801,26 @@ fn material_head(
     }
     s += "\n";
     for (d, m) in days {
-        s += &d.format("%Y-%m-%d").to_string();
+        s += &format!(
+            "{}（{}）",
+            d.format("%Y-%m-%d"),
+            WD[d.weekday().num_days_from_monday() as usize]
+        );
         for c in DAY_COLS {
             s += "｜";
             s += &m.get(c).map(|v| show(c, v)).unwrap_or_else(|| "—".into());
         }
         s += "\n";
+    }
+    let pats = weekday_patterns(days);
+    s += "\n## 星期几的规律（程序算好的候选）\n\n";
+    if pats.is_empty() {
+        s += "这期没有差得明显的星期几规律，不要写星期几的观察。\n";
+    } else {
+        s += "程序把周末和工作日、每个星期几和其余日子比过，下面是差得明显、而且大多数天都同向的。值得说的挑出来写成观察，证据引那几天的每天读数；不值得说的不写；这里没有的星期几规律不要自己写。\n\n";
+        for p in pats {
+            s += &format!("- {p}\n");
+        }
     }
     if !prev.is_empty() {
         s += "\n## 以前的画像\n\n同一件事这期还成立就沿用 id。\n\n";
@@ -862,26 +948,269 @@ fn material_days(texts: &BTreeMap<NaiveDate, DayText>, hours: usize, done: usize
     s
 }
 
-/// 给模型的说明
-pub const PROMPT: &str = "你是用户的画像分析师。下面是用户一段时间（一周、一个月或一年）的记录：指标和个人基线、上期的对比，每天的几个读数，每天总结里的原话，以前的画像和用户的纠正，大五的行为倾向和自评。请找出这段时间里关于这个人最值得说的 5–10 条观察，再写一句话画像。
+/// 星期几的规律算到哪些列、差多少才算明显（原始单位）
+const WEEKDAY_COLS: [(&str, f64); 9] = [
+    ("time.computer_sec", 3600.0),
+    ("focus.deep_blocks", 1.0),
+    ("focus.longest_block_min", 20.0),
+    ("rhythm.last_use", 45.0),
+    ("phone.total_sec", 1800.0),
+    ("phone.pickups", 15.0),
+    ("phone.night_pickups", 3.0),
+    ("body.sleep_sec", 1800.0),
+    ("body.steps", 2000.0),
+];
+const WD: [&str; 7] = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"];
 
-什么是好的观察：把几样记录放在一起，看出一个他自己未必意识到的模式（比如哪几天一起出现了什么、说的和做的哪里对不上、什么在悄悄变）。只把一个指标和基线比一下的，最多写 2 条，挑变化最大的。宁可少而准，不要凑数。
+fn mean(xs: &[f64]) -> f64 {
+    xs.iter().sum::<f64>() / xs.len() as f64
+}
+
+fn median(xs: &[f64]) -> f64 {
+    let mut v = xs.to_vec();
+    v.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    let n = v.len();
+    if n % 2 == 1 {
+        v[n / 2]
+    } else {
+        (v[n / 2 - 1] + v[n / 2]) / 2.0
+    }
+}
+
+/// 一组日子和其余日子比：差得明显、而且这组大多数天都在同一边，才算。返回（分数, 一行说明）
+fn compare_group(
+    id: &str,
+    min_gap: f64,
+    name: &str,
+    other: &str,
+    a: &[f64],
+    b: &[f64],
+) -> Option<(f64, String)> {
+    if a.len() < 2 || b.len() < 2 {
+        return None;
+    }
+    let (ma, mb) = (mean(a), mean(b));
+    let gap = ma - mb;
+    let clock = unit_of(id) == "clock";
+    if gap.abs() < min_gap || (!clock && gap.abs() < 0.25 * ma.abs().max(mb.abs())) {
+        return None;
+    }
+    let mid = median(b);
+    let same = a
+        .iter()
+        .filter(|x| if gap > 0.0 { **x > mid } else { **x < mid })
+        .count();
+    if (same as f64) < a.len() as f64 * 2.0 / 3.0 {
+        return None;
+    }
+    const SIDE: [&str; 4] = ["晚于", "早于", "高于", "低于"];
+    let side = SIDE[usize::from(!clock) * 2 + usize::from(gap <= 0.0)];
+    let label = registry::get(id).map(|m| m.name).unwrap_or(id);
+    let w = unit_word(id);
+    let w = if w.is_empty() { String::new() } else { format!("（{w}）") };
+    let line = format!(
+        "{name}｜{id} {label}{w}：{name}平均 {}（{} 天），{other} {}（{} 天）；{name} {} 天里 {same} 天{side}{other}的一般水平",
+        show(id, ma),
+        a.len(),
+        show(id, mb),
+        b.len(),
+        a.len()
+    );
+    Some((gap.abs() / min_gap, line))
+}
+
+/// 星期几的规律：程序先比工作日和周末、每个星期几和其余日子，差得明显的当候选给模型挑
+pub fn weekday_patterns(days: &BTreeMap<NaiveDate, DayMetrics>) -> Vec<String> {
+    let mut found: Vec<(f64, String)> = vec![];
+    for (id, min_gap) in WEEKDAY_COLS {
+        let vals: Vec<(usize, f64)> = days
+            .iter()
+            .filter_map(|(d, m)| {
+                m.get(id)
+                    .filter(|v| v.is_finite())
+                    .map(|v| (d.weekday().num_days_from_monday() as usize, v))
+            })
+            .collect();
+        let split = |f: &dyn Fn(usize) -> bool| -> (Vec<f64>, Vec<f64>) {
+            let (a, b): (Vec<&(usize, f64)>, Vec<&(usize, f64)>) =
+                vals.iter().partition(|x| f(x.0));
+            (a.iter().map(|x| x.1).collect(), b.iter().map(|x| x.1).collect())
+        };
+        let (we, wd) = split(&|w| w >= 5);
+        if let Some(x) = compare_group(id, min_gap, "周末", "工作日", &we, &wd) {
+            found.push(x);
+        }
+        for (i, n) in WD.iter().enumerate() {
+            let (a, b) = split(&|w| w == i);
+            if let Some(x) = compare_group(id, min_gap, n, "其余日子", &a, &b) {
+                found.push(x);
+            }
+        }
+    }
+    found.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
+    found.into_iter().take(8).map(|x| x.1).collect()
+}
+
+// ---------- 自审：出完观察再问一次，例子撑不撑得住 ----------
+
+/// 自审的材料：这期的读数和每天的表，加上一句话画像和留下的观察
+pub fn review_material(head: &str, line: &str, obs: &[Observation]) -> String {
+    let mut s = head
+        .split("\n## 每天的原话")
+        .next()
+        .unwrap_or(head)
+        .to_string();
+    s += &format!("\n\n# 要审的画像\n\n一句话画像：{line}\n\n观察（证据下标从 0 数）：\n");
+    for o in obs {
+        let ev: Vec<Value> = o
+            .evidence
+            .iter()
+            .enumerate()
+            .map(|(i, e)| {
+                let mut v = serde_json::to_value(e).unwrap_or(Value::Null);
+                v["i"] = json!(i);
+                v
+            })
+            .collect();
+        s += &format!(
+            "- [{}] {}｜{}：{}\n  证据：{}\n",
+            o.id,
+            o.dim,
+            o.kind,
+            o.text,
+            Value::Array(ev)
+        );
+    }
+    s
+}
+
+/// 照自审的结论改：改写的换句子、去掉撑不住的证据；判掉的、证据剩不到两条的放进丢掉的。返回（新的一句话, 留下的, 丢掉的）
+pub fn apply_review(
+    j: &Map<String, Value>,
+    line: &str,
+    obs: Vec<Observation>,
+    pm: &PeriodMetrics,
+) -> (String, Vec<Observation>, Vec<Dropped>) {
+    let mut by: BTreeMap<String, &Value> = BTreeMap::new();
+    for r in j.get("reviews").and_then(Value::as_array).into_iter().flatten() {
+        if let Some(id) = r["id"].as_str() {
+            by.insert(id.to_string(), r);
+        }
+    }
+    let new_line = j
+        .get("line")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|x| !x.is_empty() && !has_label(x))
+        .unwrap_or(line)
+        .to_string();
+    let mut keep = vec![];
+    let mut dropped = vec![];
+    for mut o in obs {
+        let Some(r) = by.get(&o.id) else {
+            keep.push(o);
+            continue;
+        };
+        let why = r["why"].as_str().unwrap_or("").to_string();
+        match r["verdict"].as_str().unwrap_or("keep") {
+            "drop" => {
+                dropped.push(Dropped {
+                    id: o.id,
+                    text: o.text,
+                    reason: "自审：例子撑不住这句话".into(),
+                    detail: why,
+                });
+                continue;
+            }
+            "rewrite" => {
+                if let Some(t) = r["text"].as_str().map(str::trim).filter(|t| !t.is_empty()) {
+                    o.text = t.to_string();
+                }
+                let out: BTreeSet<usize> = r["drop_evidence"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|x| x.as_u64().map(|n| n as usize))
+                    .collect();
+                o.evidence = o
+                    .evidence
+                    .into_iter()
+                    .enumerate()
+                    .filter(|(i, _)| !out.contains(i))
+                    .map(|x| x.1)
+                    .collect();
+                if o.evidence.len() < 2 {
+                    dropped.push(Dropped {
+                        id: o.id,
+                        text: o.text,
+                        reason: "自审后证据不到两条".into(),
+                        detail: why,
+                    });
+                    continue;
+                }
+                o.confidence = (o.confidence.min(confidence_cap(o.evidence.len(), pm)) * 100.0)
+                    .round()
+                    / 100.0;
+            }
+            _ => {}
+        }
+        keep.push(o);
+    }
+    (new_line, keep, dropped)
+}
+
+/// 一句话画像的写法：出观察和自审两处共用
+macro_rules! line_guide {
+    () => {
+        "
+
+一句话画像的写法：两句，各 20 字以内。第一句是身份「一个……的人」：从观察里挑最能认出这个人的一个行为，写成具体的场景（什么时候、在哪、做什么），让人想截图发给朋友；第二句写这期最大的一个变化。不是读数汇总，最多带一个数；不用统计腔（部分、较、更容易、出现、均值、基线、程序）；不带类型标签，不用贬义词。下面是虚构的人，只学写法，不要照抄：
+- 好：「一个白天开会、夜里才开始写自己代码的人。这周夜里写得更久，周末也没停。」
+  坏：「你本周电脑 7.2 小时，深度块 2.3 个，入睡 00:40，比上周晚。」（读数汇总，看不到人）
+- 好：「一个用走路换心情的人：走满一万步的那天，晚上就不怎么拿手机。这个月走路的天数翻了一倍。」
+  坏：「一个会在部分工作日出现深度工作块、周末专注较少的人。」（统计腔，没有画面）
+- 好：「一个把周六上午留给咖啡馆和小说的人。这个月四个周六去了三个。」
+  坏：「夜猫子型人格，这个月熬夜严重，需要调整作息。」（类型标签、贬义、说教）"
+    };
+}
+
+/// 自审的说明
+pub const REVIEW_PROMPT: &str = concat!("你在审一份个人画像。材料是这期的读数和每天的表，后面是一句话画像和观察，每条观察带着证据。逐条问三件事：
+1. 举的例子（证据）是否真能支撑这句话？证据只是沾边、或者数对不上，就是撑不住。
+2. 材料里有没有反例：同样的条件下结果相反的日子？反例和正例差不多多，这句话就不成立。
+3. 句子干不干净：有没有日期范围（像「14 到 16 日」）、只在一两天发生却说成规律、把相关说成因果、数字和证据对不上、统计腔（中位数、基线、均值、程序）。
+
+每条给一个结论：
+- keep：证据撑得住，没有明显反例，句子干净。
+- rewrite：意思成立，但说过头或句子不干净。改写 text：只能收窄，不能加材料里没有的事；不写日期范围，用「有 3 个晚上」「周末」这种说法。撑不住的证据用 drop_evidence 给出下标去掉。
+- drop：撑不住，或反例一样多。
+
+最后重写一句话画像 line：只用你留下（keep 或 rewrite）的观察，照下面的写法写。
+
+只输出 JSON：{\"line\": \"…\", \"reviews\": [{\"id\": \"…\", \"verdict\": \"keep\", \"text\": \"改写后的句子（rewrite 才写）\", \"drop_evidence\": [], \"why\": \"一句话理由\"}]}", line_guide!());
+
+/// 给模型的说明
+pub const PROMPT: &str = concat!("你是用户的画像分析师。下面是用户一段时间（一周、一个月或一年）的记录：指标和个人基线、上期的对比，每天的几个读数（带星期几），每天总结里的原话，以前的画像和用户的纠正，大五的行为倾向和自评。请找出这段时间里关于这个人最值得说的 5–8 条观察，再写一句话画像。
+
+什么是好的观察：用户自己未必意识到的规律。优先找这几种：两样记录一起变（比如电脑时间长的日子，手机反而停得早）；星期几的模式（只从材料里程序算好的候选挑）；某件事之后会怎样（比如熬到 3 点以后的第二天第一次用电脑晚两小时）；说的和做的对不上。只把一个指标和基线比一下的，最多写 1 条，挑变化最大的。宁可少而准，不要凑数。
+
+语气：像一个了解他、欣赏他的人在描述他，只描述行为，不做道德评判。不用带褒贬的词（折腾、沉迷、浪费、拖延、自律、偷懒、挤占、被……占据之类），用中性的动词和数字说事。不说教，不给建议。
 
 要求：
-- 每条观察只说一件事，一句话，具体，带数或事实；对用户用「你」。不评判好坏，不说教，不给建议。
+- 每条观察只说一件事，一句话，具体，带数或事实；对用户用「你」。不提「程序」「候选」「基线」「均值」「中位数」这些材料里的词，说「平时」「平均」。
 - 证据要能直接支撑这句话，不放沾边的。
 - 不用任何人格类型标签（MBTI、四个字母的类型、九型人格、星座之类），也不要用 16 型的名字。
 - 类型 kind：trait（这期稳定的特点）、change（和基线或上期比的变化）、contradiction（矛盾：说的和做的、想的和做的、自评和记录不一致）、topic（新出现、消失或反复提起的兴趣和想法）。至少一条 topic：从原话里归纳这期在想什么、对什么感兴趣。
-- 维度 dim 从这些里选：time 时间、rhythm 节律、focus 专注、phone 手机、body 身体、rules 言行一致、place 地点、social 社交、interest 兴趣与想法。
+- 维度 dim 从这些里选：time 时间、rhythm 节律、focus 专注、phone 手机、body 身体、rules 言行一致（只说用户自己写的规矩守没守住）、place 地点、social 社交、interest 兴趣与想法。材料里标了「没有数据」的维度一条都不要写，写了会被删掉。
 - 每条至少 2 条证据，证据只能用材料里有的：
-  - 指标：{\"date\": 日期或这期的键, \"source\": \"metric\", \"metric\": 指标 id, \"value\": 照材料抄的读数}。这期的汇总读数，date 写这期的键；基线中位在 metric 后面加 \"@base\"，上期加 \"@prev\"；表的读数写成 \"time.projects[项目名]\"。每天的读数，date 写那天的日期。
+  - 指标：{\"date\": 日期或这期的键, \"source\": \"metric\", \"metric\": 指标 id, \"value\": 照材料抄的读数}。这期的汇总读数，date 写这期的键；基线中位在 metric 后面加 \"@base\"，上期加 \"@prev\"；表的读数写成 \"time.projects[项目名]\"。每天的读数，date 写那天的日期（YYYY-MM-DD）。
   - 原话：{\"date\": 日期, \"source\": \"line\"（一句话）｜\"done\"（做成了什么）｜\"deviation\"（偏离）｜\"hour\"（小时标题）｜\"rule\"（规矩）, \"quote\": 从那天的原话里逐字抄的一段，不改字、不翻译，至少 4 个字}。
 - 证据对不上（日期没有、数不对、原话找不到）的观察会被整条删掉，宁少勿错。
 - 置信度 confidence：0–1，证据越多、越一致越高（程序还会按证据条数和这期的记录天数封顶）。
 - id：英文小写和连字符，形如 rhythm-late-phone。以前画像里说过、这期还成立的同一件事，沿用原来的 id；用户标过「不对」的，除非这期有新证据，别再提。
-- 一句话画像 line：30 字以内，像一个了解你的朋友说的，不带类型标签。
+- 一句话画像 line：照下面「一句话画像的写法」写。
 
-只输出 JSON：{\"line\": \"…\", \"observations\": [{\"id\": \"…\", \"dim\": \"…\", \"kind\": \"…\", \"text\": \"…\", \"confidence\": 0.7, \"evidence\": [ … ]}]}";
+只输出 JSON：{\"line\": \"…\", \"observations\": [{\"id\": \"…\", \"dim\": \"…\", \"kind\": \"…\", \"text\": \"…\", \"confidence\": 0.7, \"evidence\": [ … ]}]}", line_guide!());
 
 /// 英文输出时加在说明后面
 pub const EN_PROMPT: &str = "输出语言：英文（这一条优先于上面的要求）。line 和 text 用英文写，对用户用 you；quote 照原文逐字抄（原文是中文就抄中文），id、dim、kind、source、metric 照原样。";
@@ -1313,6 +1642,37 @@ mod tests {
     }
 
     #[test]
+    fn dims_without_data_are_dropped() {
+        let (pm, days, texts) = fixture();
+        let cx = Check {
+            pm: &pm,
+            days: &days,
+            texts: &texts,
+        };
+        let e = vec![
+            ev("2026-03-02", "rule", None, None, Some("21:00 以后不用电脑")),
+            ev("2026-03-02", "line", None, None, Some("夜里还在刷视频")),
+        ];
+        // 规矩、身体这期没有读数：证据再真也不出
+        for dim in ["rules", "body", "place"] {
+            let mut o = obs("x", e.clone());
+            o.dim = dim.into();
+            let w = check(&o, &cx).unwrap_err();
+            assert_eq!((w.reason, w.detail.as_str()), ("这个维度这期没有数据", dim));
+        }
+        // 兴趣与想法看原话；节律有读数
+        for dim in ["interest", "rhythm"] {
+            let mut o = obs("x", e.clone());
+            o.dim = dim.into();
+            assert_eq!(check(&o, &cx), Ok(()));
+        }
+        // 材料里写明哪些维度没有数据
+        let (text, _) = material(&pm, &days, &texts, &[], &[], &BigFive::default());
+        assert!(text.contains("没有数据的维度（不要写）：focus、phone、body、rules、place、social"));
+        assert!(text.contains("2026-03-02（周一）"));
+    }
+
+    #[test]
     fn tracking_streak_and_feedback() {
         let (pm, days, texts) = fixture();
         let cx = Check {
@@ -1482,4 +1842,56 @@ mod tests {
         assert_eq!(load_quiz(&root).unwrap().at, "b");
         let _ = fs::remove_dir_all(&root);
     }
+
+    /// 虚构的 4 周：周末深夜才停、深度块只在周六；工作日照常
+    #[test]
+    fn weekday_patterns_find_weekend_and_saturday() {
+        let mut days = BTreeMap::new();
+        let start = NaiveDate::from_ymd_opt(2026, 3, 2).unwrap(); // 周一
+        for k in 0..28 {
+            let d = start + chrono::Duration::days(k);
+            let wd = d.weekday().num_days_from_monday();
+            let mut m = day(&d.to_string(), if wd >= 5 { 1530.0 } else { 1395.0 + (k % 3) as f64 * 10.0 }, 20000.0);
+            m.values.insert("focus.deep_blocks".into(), Some(if wd == 5 { 3.0 } else { 0.0 }));
+            days.insert(d, m);
+        }
+        let p = weekday_patterns(&days);
+        assert!(p.iter().any(|x| x.starts_with("周末｜rhythm.last_use") && x.contains("8 天里 8 天晚于工作日的一般水平")), "{p:?}");
+        assert!(p.iter().any(|x| x.starts_with("周六｜focus.deep_blocks")), "{p:?}");
+        // 电脑时长每天一样：不算规律
+        assert!(!p.iter().any(|x| x.contains("time.computer_sec")), "{p:?}");
+        // 只有一周：每个星期几只有一天，不比
+        let week: BTreeMap<_, _> = days.into_iter().take(7).collect();
+        assert!(!weekday_patterns(&week).iter().any(|x| x.starts_with("周六")));
+    }
+
+    #[test]
+    fn review_rewrites_drops_and_trims_evidence() {
+        let pm = pm();
+        let ev = |d: &str| Evidence { date: d.into(), source: "metric".into(), metric: Some("rhythm.last_use".into()), value: Some(json!("01:00")), quote: None };
+        let o = |id: &str, n: usize| Observation {
+            id: id.into(), dim: "rhythm".into(), kind: "trait".into(), text: "原句".into(), confidence: 0.9,
+            evidence: (0..n).map(|i| ev(&format!("2026-03-0{}", i + 1))).collect(), ..Default::default()
+        };
+        let j = json!({
+            "line": "一个夜里才开始写东西的人。这个月更晚了。",
+            "reviews": [
+                {"id": "a", "verdict": "rewrite", "text": "有 3 个晚上过了 1 点才停", "drop_evidence": [0], "why": "第一条是白天"},
+                {"id": "b", "verdict": "drop", "why": "反例一样多"},
+                {"id": "c", "verdict": "rewrite", "drop_evidence": [0, 1], "why": "都撑不住"}
+            ]
+        });
+        let (line, keep, gone) = apply_review(j.as_object().unwrap(), "旧的", vec![o("a", 3), o("b", 2), o("c", 2), o("d", 2)], &pm);
+        assert_eq!(line, "一个夜里才开始写东西的人。这个月更晚了。");
+        assert_eq!(keep.iter().map(|x| x.id.as_str()).collect::<Vec<_>>(), ["a", "d"]);
+        assert_eq!(keep[0].text, "有 3 个晚上过了 1 点才停");
+        assert_eq!(keep[0].evidence.len(), 2);
+        assert_eq!(keep[0].evidence[0].date, "2026-03-02");
+        assert!(keep[0].confidence <= 0.6);
+        assert_eq!(gone.iter().map(|x| x.reason.as_str()).collect::<Vec<_>>(), ["自审：例子撑不住这句话", "自审后证据不到两条"]);
+        // 自审回来的一句话带类型标签：用原来的
+        let j = json!({"line": "INTJ 型的人", "reviews": []});
+        assert_eq!(apply_review(j.as_object().unwrap(), "旧的", vec![], &pm).0, "旧的");
+    }
+
 }

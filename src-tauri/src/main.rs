@@ -459,6 +459,10 @@ fn main() {
             Some("get_range") => data::get_range(args.get(3).cloned().unwrap_or_default(), args.get(4).cloned().unwrap_or_default()).unwrap_or_else(|e| json!({ "error": e })),
             Some("get_week") => daily::get_week(args.get(3).cloned().unwrap_or_default()).unwrap_or_else(|e| json!({ "error": e })),
             Some("get_month") => daily::get_month(args.get(3).cloned().unwrap_or_default()).unwrap_or_else(|e| json!({ "error": e })),
+            Some("list_portraits") => profile::list_portraits(),
+            Some("get_portrait") => profile::get_portrait(args.get(3).cloned(), args.get(4).and_then(|v| v.parse().ok())).unwrap_or_else(|e| json!({ "error": e })),
+            Some("get_me") => profile::get_me(args.get(3).cloned(), None).unwrap_or_else(|e| json!({ "error": e })),
+            Some("get_quiz") => profile::get_quiz(),
             Some("llm_usage") => data::llm_usage(),
             Some("get_bills") => money::get_bills(args.get(3).cloned()),
             Some("money_overview") => money::money_overview(args.get(3).cloned()),
@@ -483,7 +487,7 @@ fn main() {
             Some("amap_js") => tauri::async_runtime::block_on(amap::amap_js_config()).as_object().map(|o| json!(o.keys().collect::<Vec<_>>())).unwrap_or(json!(null)),
             Some("sync_usage") => beayy_sync::usage(&beayy_core::data_root()).unwrap_or_else(|e| json!({ "error": e })),
             Some("ticket") => beayy_sync::ticket(&beayy_core::data_root()).map(|(t, exp)| json!({ "len": t.len(), "expires": exp })).unwrap_or_else(|e| json!({ "error": e })),
-            _ => json!({"error": "用法：--dump list_days|get_day 日期|get_range 起 止|get_week 日期|get_month 日期|llm_usage|get_settings|get_rules|place_stats"}),
+            _ => json!({"error": "用法：--dump list_days|get_day 日期|get_range 起 止|get_week 日期|get_month 日期|list_portraits|get_portrait [期] [版]|get_me [期]|get_quiz|llm_usage|get_settings|get_rules|place_stats"}),
         };
         println!("{}", serde_json::to_string_pretty(&out).unwrap());
         return;
@@ -497,7 +501,8 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             get_status, phone_read_now, set_paused, set_login_item, quit_app, open_permission, open_data_dir, dev_report,
             data::list_days, data::get_day, data::get_rules, data::save_rules,
-            data::get_settings, data::save_settings, storage::storage_stats, data::llm_status, data::set_api_key, data::set_relay_token, data::delete_since, data::list_devices, data::rename_device, data::set_place_label, data::recent_events, data::set_place_pick, data::clear_place_pick, data::list_place_labels, data::place_stats, data::edit_place_label, amap::set_amap_key, amap::amap_around, amap::amap_search, amap::amap_map, amap::amap_js_config, amap::set_amap_js, icons::get_icons, daily::generate_daily, daily::daily_status, daily::get_week, daily::generate_weekly, daily::get_month, daily::generate_monthly, profile::get_portrait, profile::list_portraits, profile::save_feedback, profile::get_quiz, profile::save_quiz, profile::regenerate_portrait, tune::preview_focus, tune::preview_style, tune::ai_write_note, data::get_range, data::llm_usage, data::test_model, fonts::list_fonts,
+            data::get_settings, data::save_settings, storage::storage_stats, data::llm_status, data::set_api_key, data::set_relay_token, data::delete_since, data::list_devices, data::rename_device, data::set_place_label, data::recent_events, data::set_place_pick, data::clear_place_pick, data::list_place_labels, data::place_stats, data::edit_place_label, amap::set_amap_key, amap::amap_around, amap::amap_search, amap::amap_map, amap::amap_js_config, amap::set_amap_js, icons::get_icons, daily::generate_daily, daily::daily_status, daily::get_week, daily::generate_weekly, daily::get_month, daily::generate_monthly, profile::get_portrait,
+            profile::get_me, profile::save_share_image, profile::list_portraits, profile::save_feedback, profile::get_quiz, profile::save_quiz, profile::regenerate_portrait, tune::preview_focus, tune::preview_style, tune::ai_write_note, data::get_range, data::llm_usage, data::test_model, fonts::list_fonts,
             bills::import_bills, bills::pick_bill_files, bills::rebuild_bills, bills::delete_bill_import, money::get_bills, money::get_bill, money::set_bill_class, money::classify_bills_ai, money::money_overview, money::generate_money_insight, games::games_overview, games::get_game, games::game_icons,
             data::get_profile, data::save_profile, data::list_projects, data::merge_project, data::set_project_domain,
             sync::sync_status, sync::sync_now,

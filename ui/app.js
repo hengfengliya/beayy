@@ -91,6 +91,22 @@ async function callRaw(cmd, args = {}) {
     case "open_permission": case "open_data_dir": console.info(`样例模式：${cmd}`, args); return null;
     case "list_fonts": return [["PingFang SC", "苹方-简"], ["Songti SC", "宋体-简"], ["Kaiti SC", "楷体-简"], ["Hiragino Sans GB", "冬青黑体简体中文"], ["Helvetica Neue", "Helvetica Neue"], ["Avenir Next", "Avenir Next"], ["Georgia", "Georgia"], ["Menlo", "Menlo"], ["Courier New", "Courier New"], ["Times New Roman", "Times New Roman"]].map(([family, name]) => ({ family, name }));
     case "get_rules": return mockState.rules || loadMock("get_rules");
+    // 画像：地址后面加 ?me=empty（还不满 7 天）、?me=new（满了还没出）看空状态
+    case "get_me": {
+      const all = await loadMock("get_me"), q = new URLSearchParams(location.search).get("me");
+      if (q === "empty") return { status: { ...all.status, days: 4, sources: { computer: 4, summary: 3, phone: 4, health: 4, places: 2, speech: 0 } }, periods: [], key: null };
+      if (q === "new") return { status: { ...all.status, days: 9 }, periods: [], key: null };
+      const key = args.key || (all.periods.find((p) => !args.kind || p.kind === args.kind) || {}).key;
+      const one = all.by_key[key];
+      if (!one) return { status: all.status, periods: all.periods, key: key || null };
+      const fb = mockState.feedback || {};
+      for (const o of one.portrait.observations) if (fb[o.id]) o.feedback = fb[o.id];
+      return { ...one, bigfive: mockState.quiz ? one.bigfive_done : one.bigfive, status: all.status, periods: all.periods, key, metrics: all.metrics };
+    }
+    case "save_feedback": mockState.feedback = { ...(mockState.feedback || {}), [args.id]: { verdict: args.verdict, note: args.note || "", key: args.key } }; return null;
+    case "get_quiz": { const q = await loadMock("get_quiz"); if (mockState.quiz) q.latest = mockState.quiz; return q; }
+    case "save_quiz": mockState.quiz = { answers: args.answers, at: new Date().toISOString(), scores: {} }; return mockState.quiz;
+    case "regenerate_portrait": await new Promise((ok) => setTimeout(ok, 600)); return null;
     case "get_bills": case "money_overview": { const all = await loadMock(cmd); return all[args.month] || all[Object.keys(all).filter((k) => k.length === 7).sort().pop()]; }
     case "get_bill": {
       const one = await loadMock("get_bill").catch(() => ({}));
@@ -901,13 +917,13 @@ function renderSide() {
   if (dot) { dot.hidden = !bad; dot.title = st.paused ? tr("已暂停") : tr("没在记录或缺权限"); }
   const pf = S.profile || { name: tr("我") };
   const av = document.getElementById("me-avatar");
-  // 窄屏底栏「我的」用和别的页签一样的线条图标，不用头像
-  if (av) { av.classList.toggle("avatar--icon", NARROW.matches); av.innerHTML = NARROW.matches ? lu('<path d="M18 20a6 6 0 0 0-12 0"/><circle cx="12" cy="10" r="4"/><circle cx="12" cy="12" r="10"/>') : avatarHtml(pf); }
+  // 窄屏底栏这一格是「设置」（「我」是画像页），用和别的页签一样的线条图标，不用头像
+  if (av) { av.classList.toggle("avatar--icon", NARROW.matches); av.innerHTML = NARROW.matches ? lu('<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>') : avatarHtml(pf); }
   const md = document.getElementById("me-dot");
   if (md) { md.hidden = !updateReady(); md.title = tr("新版本 {v} 已就绪", { v: (S.update || {}).latest || "" }); }
   const nm = document.getElementById("me-name");
-  // 窄屏（手机）底栏这一格是「我的」页签，不写名字
-  if (nm) nm.textContent = NARROW.matches ? tr("我的") : pf.name || tr("我");
+  // 窄屏（手机）底栏这一格是「设置」，不写名字
+  if (nm) nm.textContent = NARROW.matches ? tr("设置") : pf.name || tr("我");
   const sub = document.getElementById("me-sub");
   // 正常记录时不写；暂停、缺权限、没在记录才提示
   if (sub) sub.textContent = st.mobile ? "" : st.paused ? " · " + tr("已暂停") : !perm.accessibility || !perm.input_monitoring ? " · " + tr("缺权限") : st.capturing ? "" : " · " + tr("没在记录");
@@ -1065,7 +1081,7 @@ function toggleMe(open) {
   btn.setAttribute("aria-expanded", String(!menu.hidden));
 }
 
-/** 手机（窄屏、iPhone 版）：左下角菜单变成底部页签里的「我的」，点了直接进设置 */
+/** 手机（窄屏、iPhone 版）：左下角菜单变成底部页签里的「设置」，点了直接进设置 */
 const NARROW = window.matchMedia("(max-width: 759px)");  // 和 style.css 的手机断点一致
 NARROW.addEventListener("change", () => { if (S.status) renderSide(); });
 document.getElementById("me").onclick = (e) => { e.stopPropagation(); if (NARROW.matches) { location.hash = "#/settings"; return; } toggleMe(); };
@@ -2716,6 +2732,534 @@ async function gmGameDialog(id) {
 
 // ---------- 规矩 ----------
 
+// ---------- 我：画像（一句话、16 型、维度、变化、特质、大五）和方向（规矩、项目） ----------
+
+const ME = { kind: "month", data: null, dirty: false, fig: null };
+const ME_KINDS = [["week", tr("周")], ["month", tr("月")], ["year", tr("年")]];
+const ME_YOU = { week: tr("这周的你"), month: tr("这个月的你"), year: tr("这一年的你") };
+const ME_WHEN = { week: tr("每周一出上一周的画像"), month: tr("每月 1 日出上个月的画像"), year: tr("1 月 1 日出上一年的画像") };
+const ME_NONE = { week: tr("还没有周画像"), month: tr("还没有月画像"), year: tr("还没有年画像") };
+const SRC_NAME = { computer: tr("电脑"), summary: tr("摘要"), phone: tr("手机"), health: tr("健康"), places: tr("地点"), speech: tr("录音"), rules: tr("规矩"), direction: tr("方向") };
+const OBS_KIND = { trait: tr("特点"), change: tr("变化"), contradiction: tr("说做不一"), topic: tr("新话题") };
+const EV_SRC = { metric: tr("指标"), line: tr("一句话"), done: tr("做成了什么"), deviation: tr("偏离"), hour: tr("小时摘要"), rule: tr("规矩") };
+const DIM_LABEL = { time: tr("时间投向"), rhythm: tr("节律"), focus: tr("专注"), phone: tr("手机"), body: tr("身体"), rules: tr("言行一致"), integrity: tr("言行一致"), place: tr("地点与探索"), social: tr("关系"), interest: tr("兴趣与想法") };
+const LEVEL = { high: tr("高"), mid: tr("中"), low: tr("低") };
+const PER_DAY = { "focus.deep_blocks": tr("个/天"), "phone.pickups": tr("次/天"), "phone.night_pickups": tr("次/天"), "phone.brief_pickups": tr("次/天"), "place.count": tr("个/天") };
+/** 缺数据的维度：怎么补（文字、去哪） */
+const ME_FILL = {
+  time: [tr("要电脑上的记录：电脑版开着就会记")],
+  focus: [tr("要电脑上的记录：电脑版开着就会记")],
+  rhythm: [tr("连上苹果健康的睡眠，或者多用几天电脑和手机"), "#/settings", "phone"],
+  phone: [tr("在手机上装 Beayy"), "#/settings", "phone"],
+  body: [tr("在 iPhone 上允许读取苹果健康"), "#/settings", "phone"],
+  integrity: [tr("写一条规矩就能看"), "#/me/direction"],
+  place: [tr("在 iPhone 上打开定位"), "#/settings", "phone"],
+  social: [tr("戴手表录音，或者用手机聊天"), "#/settings", "phone"],
+};
+/** 16 型判不了的轴：去哪补 */
+const AXIS_FILL = { time: [tr("多用几天电脑或手机就能判")], focus: [tr("多用几天电脑就能判")], rhythm: [tr("连上苹果健康的睡眠就能判"), "#/settings", "phone"], rules: [tr("写一条规矩就能判"), "#/me/direction"] };
+/** 16 型每条轴在小刻度上走多远算到头（离门槛这么远就画到边上） */
+const AXIS_SPAN = { "rhythm.past_midnight_share": 0.5, "focus.deep_blocks": 1.5, "rhythm.sleep_onset_sd": 60, "rhythm.last_use_sd": 90, "rules.kept_ratio": 0.3 };
+
+/** 期的名字：2026 年第 50 周、2026 年 11 月、2026 年 */
+function periodLabel(key) {
+  let m = key.match(/^(\d{4})-W(\d{2})$/);
+  if (m) return tr("{y} 年第 {w} 周", { y: m[1], w: +m[2] });
+  m = key.match(/^(\d{4})-(\d{2})$/);
+  if (m) return tr("{y} 年 {m} 月", { y: m[1], m: +m[2], mon: new Date(+m[1], +m[2] - 1, 1).toLocaleDateString("en", { month: "short" }) });
+  return tr("{y} 年", { y: key });
+}
+const isoWeekKey = (d) => {
+  const t = toDate(d); t.setDate(t.getDate() + 3 - ((t.getDay() + 6) % 7));
+  const w1 = new Date(t.getFullYear(), 0, 4);
+  return `${t.getFullYear()}-W${pad2(1 + Math.round(((t - w1) / 864e5 - 3 + ((w1.getDay() + 6) % 7)) / 7))}`;
+};
+
+/** 一个数按单位写成 {num, unit} */
+function meVal(metric, unit, v) {
+  if (v == null || typeof v !== "number" || !isFinite(v)) return { num: "—", unit: "" };
+  const hrs = (s) => (s >= 3600 ? { num: (s / 3600).toFixed(1), unit: tr("小时") } : { num: String(Math.round(s / 60)), unit: tr("分钟") });
+  switch (unit) {
+    case "sec": return hrs(v);
+    case "min": return hrs(v * 60);
+    case "clock": { const m = ((Math.round(v) % 1440) + 1440) % 1440; return { num: `${pad2(Math.floor(m / 60))}:${pad2(m % 60)}`, unit: "" }; }
+    case "hour": return { num: `${pad2(Math.round(v) % 24)}:00`, unit: "" };
+    case "ratio": return { num: String(Math.round(v * 100)), unit: "%" };
+    case "count": return { num: v < 10 ? v.toFixed(1) : String(Math.round(v)), unit: PER_DAY[metric] || "" };
+    case "steps": return { num: Math.round(v).toLocaleString(LANG === "zh" ? "zh-CN" : "en"), unit: tr("步") };
+    case "per_hour": return { num: v.toFixed(1), unit: tr("次/小时") };
+    case "bpm": return { num: String(Math.round(v)), unit: tr("次/分") };
+    case "days": return { num: String(Math.round(v)), unit: tr("天") };
+    default: return { num: String(Math.round(v * 100) / 100), unit: "" };
+  }
+}
+const meText = (metric, unit, v) => { const x = meVal(metric, unit, v); return x.unit === "%" ? x.num + "%" : x.unit ? `${x.num} ${x.unit}` : x.num; };
+
+/** 这期和参照差多少：一句话。to＝base（平时的中位）或 prev（上期） */
+function meDiff(c, ref, to) {
+  const v = c.reading.value, d = v - ref, up = d > 0;
+  let amt, word;
+  if (c.unit === "clock") { const n = Math.round(Math.abs(d)); if (n < 5) return null; amt = tr("{n} 分钟", { n }); word = up ? "late" : "early"; }
+  else if (c.unit === "ratio") { const n = Math.round(Math.abs(d) * 100); if (n < 2) return null; amt = tr("{n} 个百分点", { n }); word = up ? "high" : "low"; }
+  else { const x = meVal(c.metric, c.unit, Math.abs(d)); if (+x.num.replace(/,/g, "") === 0) return null; amt = x.unit ? `${x.num} ${x.unit}` : x.num; word = up ? "more" : "less"; }
+  const base = { late: tr("比你平时晚 {x}"), early: tr("比你平时早 {x}"), high: tr("比你平时高 {x}"), low: tr("比你平时低 {x}"), more: tr("比你平时多 {x}"), less: tr("比你平时少 {x}") };
+  const prev = { late: tr("比上期晚 {x}"), early: tr("比上期早 {x}"), high: tr("比上期高 {x}"), low: tr("比上期低 {x}"), more: tr("比上期多 {x}"), less: tr("比上期少 {x}") };
+  return (to === "base" ? base : prev)[word].replace("{x}", amt);
+}
+
+/** 维度卡下面那句：超出平时范围的说差多少（暖色），在范围里的说在范围里，没有基线的和上期比 */
+function meDelta(c) {
+  const r = c.reading, b = r.base;
+  if (b && !b.incl && b.n >= 3) {
+    if (b.outside) return { text: meDiff(c, b.p50, "base") || tr("在你平时的范围里"), off: true };
+    return { text: tr("在你平时的范围里"), off: false };
+  }
+  if (r.prev != null) return { text: meDiff(c, r.prev, "prev") || tr("和上期差不多"), off: false };
+  return { text: tr("还没有可比的前几期"), off: false };
+}
+
+/** 近 12 期的小折线：缺的期断开；浅色带是平时的范围；最后一点超出范围才用暖色 */
+function meSpark(c, off) {
+  const W = 150, H = 40, s = c.series.map((x) => x.value), b = c.reading.base;
+  const have = s.map((v, i) => [i, v]).filter((p) => p[1] != null);
+  if (!have.length) return "";
+  const band = b && !b.incl && b.n >= 3 ? [b.p25, b.p75] : null;
+  const vals = have.map((p) => p[1]).concat(band || []);
+  let lo = Math.min(...vals), hi = Math.max(...vals);
+  if (hi === lo) { hi += Math.abs(hi) * 0.1 || 1; lo -= Math.abs(lo) * 0.1 || 1; }
+  const y = (v) => (1 - (v - lo) / (hi - lo)) * (H - 8) + 4, x = (i) => (i * (W - 8)) / Math.max(1, s.length - 1) + 4;
+  let lines = "", run = [];
+  const flush = () => { if (run.length > 1) lines += `<polyline class="ln" points="${run.join(" ")}"/>`; run = []; };
+  s.forEach((v, i) => { if (v == null) flush(); else run.push(`${x(i).toFixed(1)},${y(v).toFixed(1)}`); });
+  flush();
+  const dots = have.filter(([i]) => i < s.length - 1 && (s[i - 1] == null && s[i + 1] == null)).map(([i, v]) => `<circle class="pt" cx="${x(i).toFixed(1)}" cy="${y(v).toFixed(1)}" r="1.6"/>`).join("");
+  const last = s.length - 1;
+  const rect = band ? `<rect class="band" x="0" y="${Math.min(y(band[0]), y(band[1])).toFixed(1)}" width="${W}" height="${Math.max(1, Math.abs(y(band[1]) - y(band[0]))).toFixed(1)}" rx="2"/>` : "";
+  return `<svg class="me-spark" viewBox="0 0 ${W} ${H}" aria-hidden="true">${rect}${lines}${dots}${s[last] != null ? `<circle class="dot${off ? " off" : ""}" cx="${x(last).toFixed(1)}" cy="${y(s[last]).toFixed(1)}" r="3.2"/>` : ""}</svg>`;
+}
+
+/** 补数据的入口：一句话，能去的地方带链接 */
+function fillLink([text, href, tab]) {
+  return href ? `<a class="me-fill" href="${href}"${tab ? ` data-set-tab="${tab}"` : ""}>${esc(text)}</a>` : `<span class="me-fill-text">${esc(text)}</span>`;
+}
+
+/** 观察没被标「不对」的、置信度最高的那条（维度卡上的解读） */
+const topObs = (obs, dims) => obs.filter((o) => dims.includes(o.dim) && !(o.feedback && o.feedback.verdict === "wrong")).sort((a, b) => b.confidence - a.confidence)[0];
+
+function meCard(c, obs) {
+  const r = c.reading || {}, ok = r.status === "ok" && r.value != null;
+  const name = tr(c.name), what = tr(c.metric_name);
+  if (!ok) {
+    const why = r.status === "few" ? tr("这期 {n} 天有数据，至少要 {m} 天", { n: r.days, m: c.min_days }) : tr("还没有{what}的数据", { what });
+    return `<div class="me-dim none"><div class="lab"><span>${esc(name)}</span></div>
+      <div class="val"><div class="num"><span class="what">${esc(what)}</span>—</div></div>
+      <div class="delta">${esc(why)}</div><p class="say">${fillLink(ME_FILL[c.dim] || [""])}</p></div>`;
+  }
+  const v = meVal(c.metric, c.unit, r.value), d = meDelta(c);
+  const o = topObs(obs, c.dim === "integrity" ? ["rules", "integrity"] : [c.dim]);
+  const top = c.top ? Object.entries(c.top).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, x]) => `${k} ${Math.round(x * 100)}%`).join(" · ") : "";
+  const say = o ? `<button class="say say-btn" data-obs="${esc(o.id)}">${esc(o.text)}</button>` : top ? `<p class="say">${esc(tr("投入最多：{x}", { x: top }))}</p>` : "";
+  return `<div class="me-dim"><button class="me-dim-main" data-card="${c.dim}" aria-label="${esc(tr("{name}：看每天的数", { name }))}">
+      <span class="lab"><span>${esc(name)}</span></span>
+      <span class="val"><span class="num"><span class="what">${esc(what)}</span>${esc(v.num)}<small>${esc(v.unit)}</small></span>${meSpark(c, d.off)}</span>
+      <span class="delta${d.off ? " off" : ""}">${esc(d.text)}</span></button>${say}</div>`;
+}
+
+/** 16 型：型码、名字、4 条轴（值、离门槛多远；判不了的写缺什么，给入口）；左边留给小人 */
+function meType(t) {
+  if (!t || !t.axes) return "";
+  const axis = (a) => {
+    const side = a.side ? a.sides.find((s) => s[0] === a.side) : null;
+    const tst = a.tests.find((x) => x.value != null) || a.tests[0] || {};
+    const scale = `<span class="ax-ends"><span${a.side === a.sides[0][0] ? ' class="on"' : ""}>${esc(tr(a.sides[0][1]))}</span><span${a.side === a.sides[1][0] ? ' class="on"' : ""}>${esc(tr(a.sides[1][1]))}</span></span>`;
+    if (!side) {
+      return `<div class="ax none"><div class="ax-head"><span class="ax-name">${esc(tr(a.name))}</span><span>${tr("判不了")}</span></div>${scale}
+        <div class="ax-track"><i class="mid"></i></div><div class="ax-note">${esc(tr(a.why || ""))}${a.why ? "。" : ""}${fillLink(AXIS_FILL[a.key] || [""])}</div></div>`;
+    }
+    const span = AXIS_SPAN[tst.metric] || 1, pos = Math.max(-1, Math.min(1, (tst.margin || 0) / span));
+    const val = meText(tst.metric, tst.unit, tst.value), th = meText(tst.metric, tst.unit, tst.threshold);
+    const gap = tst.unit === "ratio" ? tr("{n} 个百分点", { n: Math.round(Math.abs(tst.margin) * 100) }) : meText(tst.metric, tst.unit === "clock" ? "min" : tst.unit, Math.abs(tst.margin));
+    return `<div class="ax"><div class="ax-head"><span class="ax-name">${esc(tr(a.name))}</span></div>${scale}
+      <div class="ax-track" aria-hidden="true"><i class="mid"></i><i class="pin" style="left:${(50 - pos * 46).toFixed(1)}%"></i></div>
+      <div class="ax-note">${esc(tr("{what} {v}，门槛 {th}，离门槛 {gap}", { what: tr(tst.name), v: val, th, gap }))}</div></div>`;
+  };
+  const name = t.name ? tr(t.name) : tr("还差 {n} 条轴", { n: t.axes.filter((a) => !a.side).length });
+  const cand = !t.name && t.candidates && t.candidates.length ? `<p class="t16-cand">${esc(tr("可能是：{x}", { x: t.candidates.map((x) => tr(x)).join(LANG === "zh" ? "、" : ", ") }))}</p>` : "";
+  return `<div class="t16"><div class="t16-fig"><canvas id="me-fig" data-code="${esc(t.code)}" aria-label="${esc(tr("{name}的小人", { name }))}" role="img"></canvas></div>
+    <div class="t16-info"><div class="t16-code mono">${esc(t.code)}</div><div class="t16-name">${esc(name)}</div>${cand}
+    <div class="t16-axes">${t.axes.map(axis).join("")}</div>
+    <div class="t16-foot"><button class="mx-btn mx-btn--secondary mx-btn--sm" id="me-share">${NARROW.matches ? tr("分享") : tr("存成图片")}</button><span class="t16-share-note" id="me-share-note" role="status"></span></div></div></div>`;
+}
+
+/** 变化、特质：一行一条，点开看证据 */
+function obsRow(o, label) {
+  const n = o.evidence.length, wrong = o.feedback && o.feedback.verdict === "wrong";
+  const tag = wrong ? `<span class="fb">${tr("你说不对")}</span>` : o.feedback && o.feedback.verdict === "partial" ? `<span class="fb">${tr("你说不完全对")}</span>` : "";
+  return `<button class="me-row${wrong ? " is-wrong" : ""}" data-obs="${esc(o.id)}"><span class="t${o.kind === "contradiction" ? " off" : ""}">${esc(label)}</span><span class="tx">${esc(o.text)}${tag}</span><span class="ev">${tr("{n} 条证据", { n })}</span></button>`;
+}
+function traitRow(o) {
+  const n = Math.min(Math.max(o.streak || 1, 1), 6), dots = Array.from({ length: Math.max(n, 3) }, (_, i) => `<i${i < n ? "" : ' class="no"'}></i>`).join("");
+  const since = o.first_seen ? tr("{p} 起", { p: periodLabel(o.first_seen) }) : "";
+  return `<button class="me-row trait" data-obs="${esc(o.id)}"><span class="tx">${esc(o.text)}<span class="months" aria-label="${esc(tr("连续 {n} 期", { n }))}">${dots}</span></span><span class="since">${esc(since)}</span></button>`;
+}
+
+/** 你以为的你和记录里的你 */
+function meBigFive(bf) {
+  if (!bf) return "";
+  if (!bf.self) {
+    return `<div class="bf-cta"><p>${tr("20 道题，3 分钟。做完以后，把你对自己的看法和记录里的倾向并排放。")}</p><button class="mx-btn mx-btn--secondary" id="quiz">${tr("做 20 道题")}</button></div>`;
+  }
+  const rows = bf.compare.map((c) => {
+    const mark = c.agree == null ? "—" : c.agree ? tr("一致") : tr("不一样");
+    return `<div class="bf-row${c.agree === false ? " diff" : ""}"><span class="n">${esc(tr(c.name))}</span><span>${c.self_level ? LEVEL[c.self_level] : "—"}</span><span>${c.record_lean ? LEVEL[c.record_lean] : tr("看不出")}</span><span class="m">${mark}</span></div>`;
+  }).join("");
+  return `<div class="bf"><div class="bf-row head"><span></span><span>${tr("你以为")}</span><span>${tr("记录里")}</span><span></span></div>${rows}</div>
+    <p class="bf-foot note">${tr("记录这边只是倾向，看得出的才写。")}<button class="mx-btn mx-btn--text mx-btn--sm" id="quiz">${tr("重做问卷")}</button></p>`;
+}
+
+/** 期数切换：周月年＋前后翻 */
+function meSwitch(d) {
+  if (!(d.periods || []).length) return "";
+  const kind = ME.kind, list = (d.periods || []).filter((p) => p.kind === kind).sort((a, b) => (a.from < b.from ? -1 : 1));
+  const i = list.findIndex((p) => p.key === d.key), prev = i > 0 ? list[i - 1] : null, next = i >= 0 && i < list.length - 1 ? list[i + 1] : null;
+  const seg = `<div class="mx-seg" role="tablist" aria-label="${tr("期")}">${ME_KINDS.map(([k, v]) => `<button role="tab" data-kind="${k}" class="${k === kind ? "is-on" : ""}" aria-selected="${k === kind}">${v}</button>`).join("")}</div>`;
+  const label = d.key && i >= 0 ? periodLabel(d.key) : "";
+  const pd = label ? `<div class="me-pd"><button class="mx-iconbtn" data-go="${prev ? esc(prev.key) : ""}" aria-label="${tr("上一期")}" title="${tr("上一期")}"${prev ? "" : " disabled"}>${lu('<path d="m15 18-6-6 6-6"/>')}</button><b>${esc(label)}</b><button class="mx-iconbtn" data-go="${next ? esc(next.key) : ""}" aria-label="${tr("下一期")}" title="${tr("下一期")}"${next ? "" : " disabled"}>${lu('<path d="m9 18 6-6-6-6"/>')}</button></div>` : "";
+  return seg + pd;
+}
+
+const meTabs = (on) => `<nav class="mx-utabs">${[["portrait", tr("画像"), "#/me"], ["direction", tr("方向"), "#/me/direction"]].map(([k, v, href]) =>
+  `<a href="${href}" class="${k === on ? "is-on" : ""}"${k === on ? ' aria-current="page"' : ""}>${v}</a>`).join("")}</nav>`;
+
+/** 还不够出画像、还没出、这一种期还没有：都不留白，说清还差什么、已经在记什么 */
+function meEmpty(d) {
+  const st = d.status || { days: 0, need: 7, sources: {} };
+  const srcs = Object.entries(st.sources || {}).filter(([, n]) => n > 0).map(([k, n]) => tr("{src} {n} 天", { src: SRC_NAME[k] || k, n }));
+  const recording = srcs.length ? `<p class="me-empty-sub">${tr("已经在记：{x}", { x: srcs.map((x) => `<span class="nw">${esc(x)}</span>`).join(" · ") })}</p>` : "";
+  if (st.days < st.need) {
+    const left = st.need - st.days;
+    const dots = Array.from({ length: st.need }, (_, i) => `<i${i < st.days ? ' class="on"' : ""}></i>`).join("");
+    return `<div class="me-empty">${illus("day")}<h2>${esc(tr("还差 {n} 天出第一份画像", { n: left }))}</h2><div class="me-days" aria-label="${esc(tr("已有 {n} 天", { n: st.days }))}">${dots}</div>${recording}
+      <p class="me-empty-sub">${tr("满 7 天以后，先出这一周的画像；之后每周、每月、每年各出一份。")}</p></div>`;
+  }
+  if (!(d.periods || []).length) {
+    return `<div class="me-empty">${illus("notebook")}<h2>${tr("第一份画像在后台生成")}</h2>${recording}<p class="me-empty-sub">${tr("通常几分钟内出来。等不及可以现在生成。")}</p>
+      <button class="mx-btn mx-btn--primary" id="me-gen" data-key="${isoWeekKey(addDays(localDay(), -1))}">${tr("现在生成")}</button><div class="mx-field-error" id="me-gen-err" hidden></div></div>`;
+  }
+  if (d.key && !d.portrait) {
+    return `<div class="me-empty">${illus("notebook")}<h2>${tr("这一期还没有画像")}</h2><p class="me-empty-sub">${esc(ME_WHEN[ME.kind])}</p>
+      <button class="mx-btn mx-btn--secondary" id="me-gen" data-key="${esc(d.key)}">${tr("现在生成")}</button><div class="mx-field-error" id="me-gen-err" hidden></div></div>`;
+  }
+  return `<div class="me-empty">${illus("notebook")}<h2>${esc(ME_NONE[ME.kind])}</h2><p class="me-empty-sub">${esc(ME_WHEN[ME.kind])}</p></div>`;
+}
+
+async function renderPortrait(arg) {
+  const tk = RT.seq;
+  if (["week", "month", "year"].includes(arg)) { ME.kind = arg; arg = null; }
+  let d;
+  try { d = await call("get_me", arg ? { key: arg } : { kind: ME.kind }); }
+  catch (e) {
+    if (stale(tk)) return;
+    // 手机版不出画像（画像在电脑上生成）
+    if (S.status && S.status.mobile) { $app.innerHTML = header(tr("我")) + meTabs("portrait") + emptyBlock("day", tr("画像在电脑版上生成和查看")); return; }
+    throw e;
+  }
+  if (stale(tk)) return;
+  if (d.period && d.period.kind) ME.kind = d.period.kind;
+  ME.data = d;
+  const p = d.portrait;
+  const head = header(tr("我"), meSwitch(d)) + meTabs("portrait");
+  if (!p || !d.cards) { $app.innerHTML = head + meEmpty(d); bindPortrait(d); return; }
+  const obs = p.observations || [];
+  const srcs = Object.entries(d.period.sources || {}).filter(([k, n]) => n > 0 && k !== "summary").map(([k]) => SRC_NAME[k]);
+  const meta = [
+    tr("依据 {n} 天的记录", { n: d.period.days }),
+    srcs.join(LANG === "zh" ? "、" : ", "),
+    d.fixes ? tr("{n} 条观察，你纠正过 {m} 条", { n: obs.length, m: d.fixes }) : tr("{n} 条观察", { n: obs.length }),
+  ].concat(d.period.partial ? [tr("这期还没过完，算到 {d}", { d: d.period.upto.slice(5) })] : []);
+  const hero = `<div class="me-hero"><div class="k">${esc(ME_YOU[ME.kind])}</div>${p.line ? `<p>${esc(p.line)}</p>` : ""}<div class="meta">${meta.filter(Boolean).map((x) => `<span>${esc(x)}</span>`).join("")}</div></div>`;
+  const cards = d.cards.slice().sort((a, b) => (b.reading.status === "ok") - (a.reading.status === "ok"));
+  const nOk = d.cards.filter((c) => c.reading.status === "ok").length;
+  const changes = obs.filter((o) => o.kind !== "trait").sort((a, b) => b.confidence - a.confidence);
+  const traits = obs.filter((o) => o.kind === "trait").sort((a, b) => (b.streak || 0) - (a.streak || 0) || b.confidence - a.confidence);
+  $app.innerHTML = head + `<div class="me-page">${hero}
+    ${section(tr("16 型"), meType(d.type16), { aside: tr("4 条轴都从记录算，不用问卷") })}
+    ${section(tr("{n} 个维度", { n: nOk }), `<div class="me-dims">${cards.map((c) => meCard(c, obs)).join("")}</div>`, { aside: { week: tr("折线是近 12 周，浅色带是你平时的范围"), month: tr("折线是近 12 个月，浅色带是你平时的范围"), year: tr("折线是近 12 年，浅色带是你平时的范围") }[ME.kind] })}
+    ${section(tr("这期的变化"), changes.length ? `<div class="me-list">${changes.map((o) => obsRow(o, OBS_KIND[o.kind] || o.kind)).join("")}</div>` : emptyInline(tr("这期没有明显的变化")), { count: changes.length || null })}
+    ${section(tr("稳定的你"), traits.length ? `<div class="me-list">${traits.map(traitRow).join("")}</div>` : emptyInline(tr("连续几期都成立的特点会放在这里")), { aside: traits.length ? tr("圆点是连续成立的期数") : "" })}
+    ${section(tr("你以为的你和记录里的你"), meBigFive(d.bigfive))}
+  </div>`;
+  bindPortrait(d);
+  mountFigure();
+}
+
+function bindPortrait(d) {
+  $app.querySelectorAll("[data-kind]").forEach((b) => (b.onclick = () => { ME.kind = b.dataset.kind; location.hash = "#/me/" + b.dataset.kind; }));
+  $app.querySelectorAll("[data-go]").forEach((b) => (b.onclick = () => { if (b.dataset.go) location.hash = "#/me/" + b.dataset.go; }));
+  const gen = document.getElementById("me-gen");
+  if (gen) gen.onclick = async () => {
+    const err = document.getElementById("me-gen-err"), label = gen.textContent;
+    gen.disabled = true; gen.textContent = tr("生成中，大约一分钟…"); err.hidden = true;
+    try { await call("regenerate_portrait", { key: gen.dataset.key }); location.hash = "#/me/" + gen.dataset.key; route(); }
+    catch (e) { err.hidden = false; err.textContent = String(e && e.message ? e.message : e); gen.disabled = false; gen.textContent = label; }
+  };
+  const quiz = document.getElementById("quiz");
+  if (quiz) quiz.onclick = () => quizDialog();
+  const share = document.getElementById("me-share");
+  if (share) share.onclick = () => shareType(share);
+  const obs = (d.portrait && d.portrait.observations) || [];
+  $app.querySelectorAll("[data-obs]").forEach((b) => (b.onclick = () => { const o = obs.find((x) => x.id === b.dataset.obs); if (o) obsDrawer(o, b); }));
+  $app.querySelectorAll("[data-card]").forEach((b) => (b.onclick = () => { const c = d.cards.find((x) => x.dim === b.dataset.card); if (c) cardDrawer(c, b); }));
+}
+
+/** 小人：three 是 ES 模块，用到才加载；加载不了（没有 WebGL）就只留底色 */
+// 围巾的颜色：投入最多的项目，同一个项目每期都是同一种颜色
+const FIG_ACCENT = [0x7fa48f, 0xd98b6a, 0x8aa3c7, 0xe6c56f, 0xb58bb0, 0x6fa3a0];
+function figureMods(d) {
+  const f = (d && d.figure) || {};
+  const mods = { phone: !!f.phone, sleepy: !!f.sleepy, sporty: !!f.sporty };
+  if (f.project) { let h = 0; for (const c of f.project) h = (h * 31 + c.codePointAt(0)) >>> 0; mods.accent = FIG_ACCENT[h % FIG_ACCENT.length]; }
+  return mods;
+}
+/** 没有 WebGL（或小人出错）时换成一张静态图；没判的位按第一个选项找图 */
+function figureStill(cv) {
+  const code = (cv.dataset.code + "____").slice(0, 4).split("").map((x, i) => (x === "_" ? "NDSK"[i] : x)).join("");
+  const img = document.createElement("img");
+  img.src = `figure/${code}.webp`; img.alt = cv.getAttribute("aria-label") || ""; img.className = "t16-still";
+  cv.replaceWith(img);
+}
+function mountFigure() {
+  const cv = document.getElementById("me-fig");
+  if (ME.fig) { try { ME.fig.stop(); } catch (e) {} ME.fig = null; }
+  if (!cv) return;
+  import("./figure.js").then((m) => { if (cv.isConnected) ME.fig = m.mount(cv, cv.dataset.code, figureMods(ME.data)); }).catch(() => { if (cv.isConnected) figureStill(cv); });
+}
+
+// ---------- 分享图：1080×1440（3:4），小人、型名、型码、4 条轴、一句话画像、beayy.com ----------
+
+function wrapText(x, text, maxW) {
+  const lines = [];
+  let cur = "";
+  // 标点不放行首：挤在上一行末尾
+  for (const ch of Array.from(text)) {
+    if (x.measureText(cur + ch).width > maxW && cur && !/[，。、；：！？）》」』,.;:!?)]/.test(ch)) { lines.push(cur); cur = ch.trim() ? ch : ""; }
+    else cur += ch;
+  }
+  if (cur) lines.push(cur);
+  return lines;
+}
+async function shareImage(d) {
+  const W = 1080, H = 1440, P = 72, t = d.type16 || {}, sans = '-apple-system, "PingFang SC", "Helvetica Neue", sans-serif';
+  const c = document.createElement("canvas"); c.width = W; c.height = H;
+  const x = c.getContext("2d");
+  x.fillStyle = "#f6f2eb"; x.fillRect(0, 0, W, H);
+  x.fillStyle = "#ece5da"; x.beginPath(); x.roundRect(P, P, W - 2 * P, 780, 36); x.fill();
+  // 小人：另开一块画布按这个尺寸画一张
+  const fc = document.createElement("canvas"); fc.width = W - 2 * P; fc.height = 780; fc.style.cssText = `position:fixed;left:-9999px;width:${fc.width}px;height:${fc.height}px`;
+  document.body.appendChild(fc);
+  try {
+    const m = await import("./figure.js");
+    const f = m.mount(fc, t.code || "____", figureMods(d), { still: true, light: true, fov: 21 });
+    const shot = await f.snapshot(W - 2 * P, 780);
+    x.drawImage(shot, P, P); f.stop();
+  } catch (e) { /* 没有 WebGL：分享图里不放小人 */ }
+  fc.remove();
+  let y = P + 780 + 92;
+  x.fillStyle = "#8a8176"; x.font = `600 30px ${sans}`; x.letterSpacing = "8px"; x.fillText(t.code || "", P, y); x.letterSpacing = "0px";
+  y += 84;
+  x.fillStyle = "#1f1d1a"; x.font = `700 72px ${sans}`;
+  x.fillText(t.name ? tr(t.name) : tr("还差 {n} 条轴", { n: (t.axes || []).filter((a) => !a.side).length }), P, y);
+  y += 64;
+  x.font = `500 30px ${sans}`;
+  let ax = P;
+  for (const a of t.axes || []) {
+    const side = a.side ? a.sides.find((s) => s[0] === a.side) : null;
+    const label = `${tr(a.name)} ${side ? tr(side[1]) : tr("判不了")}`, w = x.measureText(label).width + 44;
+    x.fillStyle = "#ebe4d9"; x.beginPath(); x.roundRect(ax, y - 34, w, 50, 25); x.fill();
+    x.fillStyle = side ? "#3b3631" : "#9a9187"; x.fillText(label, ax + 22, y);
+    ax += w + 14;
+  }
+  const line = (d.portrait && d.portrait.line) || "";
+  if (line) {
+    x.fillStyle = "#2b2824"; x.font = `400 36px ${sans}`;
+    y += 82;
+    for (const l of wrapText(x, line, W - 2 * P).slice(0, 3)) { x.fillText(l, P, y); y += 54; }
+  }
+  x.fillStyle = "#9a9187"; x.font = `500 26px ${sans}`;
+  x.fillText("beayy.com", P, H - P + 8);
+  const per = d.key ? periodLabel(d.key) : "";
+  x.textAlign = "right"; x.fillText(per, W - P, H - P + 8); x.textAlign = "left";
+  return c;
+}
+async function shareType(btn) {
+  const d = ME.data, note = document.getElementById("me-share-note");
+  if (!d || !d.type16) return;
+  const label = btn.textContent;
+  btn.disabled = true; note.textContent = "";
+  try {
+    const c = await shareImage(d);
+    const name = `Beayy-${d.type16.code || "16"}-${d.key || ""}`;
+    const blob = await new Promise((ok) => c.toBlob(ok, "image/png"));
+    const file = new File([blob], name + ".png", { type: "image/png" });
+    if (NARROW.matches && navigator.canShare && navigator.canShare({ files: [file] })) {
+      await navigator.share({ files: [file] }).catch(() => {});
+    } else if (TAURI) {
+      await call("save_share_image", { name, png: c.toDataURL("image/png") });
+      note.textContent = tr("存到了下载文件夹");
+    } else {
+      const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name + ".png"; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    }
+  } catch (e) { note.textContent = String(e && e.message ? e.message : e); }
+  btn.disabled = false; btn.textContent = label;
+}
+
+// ---------- 证据栏：右边滑出（手机上全屏），底下是对不对、补一句 ----------
+
+let DR = null;
+function closeDrawer() {
+  if (!DR) return;
+  const d = DR; DR = null; d.root.remove();
+  document.querySelectorAll(".me-page .is-sel").forEach((x) => x.classList.remove("is-sel"));
+  if (d.back && d.back.isConnected) d.back.focus();
+  if (ME.dirty) { ME.dirty = false; route(); }
+}
+function openDrawer(html, from, fb) {
+  closeDrawer();
+  const root = document.createElement("div");
+  root.className = "me-drawer-root";
+  root.innerHTML = `<div class="me-scrim" data-dr="close"></div><aside class="me-drawer" role="dialog" aria-modal="true" aria-labelledby="dr-h">
+    <button class="mx-iconbtn me-dr-x" data-dr="close" aria-label="${tr("关闭")}">${ICON.close}</button>${html}
+    <div class="foot"><label class="hint" for="dr-note">${tr("说得对吗？")}</label>
+      <textarea class="mx-input" id="dr-note" rows="2" placeholder="${tr("补一句（可以不写）")}">${esc((fb && fb.note) || "")}</textarea>
+      <div class="btns">${[["wrong", tr("不对")], ["partial", tr("不完全对")], ["right", tr("对")]].map(([k, v]) => `<button class="mx-btn mx-btn--${k === "right" ? "primary" : "secondary"} mx-btn--sm" data-verdict="${k}" aria-pressed="${!!(fb && fb.verdict === k)}">${v}</button>`).join("")}</div>
+      <p class="saved note" role="status"></p></div></aside>`;
+  document.body.appendChild(root);
+  if (from) from.closest(".me-dim, .me-row")?.classList.add("is-sel");
+  DR = { root, back: from };
+  root.addEventListener("click", (e) => { if (e.target.closest("[data-dr='close']")) closeDrawer(); });
+  root.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") { e.stopPropagation(); closeDrawer(); }
+    if (e.key === "Tab") {
+      const fs = [...root.querySelectorAll(".me-drawer button, .me-drawer textarea, .me-drawer a[href]")];
+      const i = fs.indexOf(document.activeElement);
+      if (e.shiftKey && i <= 0) { e.preventDefault(); fs[fs.length - 1].focus(); } else if (!e.shiftKey && i === fs.length - 1) { e.preventDefault(); fs[0].focus(); }
+    }
+  });
+  root.querySelector(".me-dr-x").focus();
+  return root;
+}
+function bindVerdict(root, key, id, apply) {
+  root.querySelectorAll("[data-verdict]").forEach((b) => (b.onclick = async () => {
+    const saved = root.querySelector(".saved"), note = root.querySelector("#dr-note").value.trim();
+    root.querySelectorAll("[data-verdict]").forEach((x) => (x.disabled = true));
+    try {
+      await call("save_feedback", { key, id, verdict: b.dataset.verdict, note });
+      root.querySelectorAll("[data-verdict]").forEach((x) => x.setAttribute("aria-pressed", x === b));
+      saved.textContent = b.dataset.verdict === "right" ? tr("记下了。") : tr("记下了，下一期画像会照这个改。");
+      if (apply) apply({ verdict: b.dataset.verdict, note, key });
+      ME.dirty = true;
+    } catch (e) { saved.textContent = String(e && e.message ? e.message : e); }
+    root.querySelectorAll("[data-verdict]").forEach((x) => (x.disabled = false));
+  }));
+}
+
+const confWord = (c) => (c >= 0.75 ? tr("高") : c >= 0.55 ? tr("中") : tr("低"));
+const isDay = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d);
+const evDate = (d) => (isDay(d) ? d.slice(5) : tr("本期"));
+
+/** 证据里的指标：名字（基线、上期、表里的某一项另外标）和值 */
+function evMetric(e, metrics) {
+  const raw = String(e.metric || ""), id = raw.split(/[@[]/)[0], m = metrics[id] || { name: id, unit: "" };
+  const item = (raw.match(/\[(.+)\]$/) || [])[1];
+  const tag = /@base/.test(raw) ? tr("（平时）") : /@prev/.test(raw) ? tr("（上期）") : "";
+  const v = typeof e.value === "number" ? meText(id, item ? "ratio" : m.unit, e.value) : e.value != null ? String(e.value) : "";
+  return `${tr(m.name)}${item ? `：${item}` : ""}${tag} ${v}`;
+}
+
+function obsDrawer(o, from) {
+  const d = ME.data, metrics = d.metrics || {};
+  // 按日子排，这期的汇总读数放最后
+  const ev = o.evidence.slice().sort((a, b) => (isDay(a.date) - isDay(b.date) ? isDay(b.date) - isDay(a.date) : a.date < b.date ? -1 : 1)).map((e) => {
+    const body = e.quote ? `<q>${esc(e.quote)}</q>` : esc(evMetric(e, metrics));
+    const src = e.source === "metric" ? (/^\d{4}-\d{2}-\d{2}$/.test(e.date) ? tr("那天的读数") : tr("这期的汇总")) : EV_SRC[e.source] || e.source;
+    return `<li><span class="d">${esc(evDate(e.date))}</span><span>${body}<span class="src">${esc(src)}</span></span></li>`;
+  }).join("");
+  const conf = [tr("置信度 {x}", { x: confWord(o.confidence) }), tr("{n} 条证据", { n: o.evidence.length }), (o.streak || 1) > 1 ? tr("连续 {n} 期", { n: o.streak }) : tr("第一次出现")];
+  const root = openDrawer(`<div><div class="k">${esc(DIM_LABEL[o.dim] || o.dim)} · ${esc(OBS_KIND[o.kind] || o.kind)}</div><h3 id="dr-h">${esc(o.text)}</h3></div>
+    <div class="conf">${conf.map((x) => `<span>${esc(x)}</span>`).join("")}</div><ul class="ev-list">${ev}</ul>`, from, o.feedback);
+  bindVerdict(root, d.key, o.id, (f) => { o.feedback = f; });
+}
+
+function cardDrawer(c, from) {
+  const d = ME.data, r = c.reading, what = tr(c.metric_name);
+  const days = (c.daily || []).filter((x) => x.value != null).slice().reverse();
+  const src = (c.sources || []).map((s) => SRC_NAME[s] || s).join(" · ");
+  const rows = days.length ? days.map((x) => `<li><span class="d">${esc(x.date.slice(5))}</span><span>${esc(meText(c.metric, c.unit, x.value))}<span class="src">${esc(weekday(x.date))} · ${esc(src)}</span></span></li>`).join("")
+    : `<li><span class="d"></span><span>${tr("这个读数按整期算，没有每天的值")}</span></li>`;
+  // 两头单位一样时只写一次：平时 6.1–7.6 小时
+  const lo = meVal(c.metric, c.unit, r.base && r.base.p25), hi = meVal(c.metric, c.unit, r.base && r.base.p75);
+  const range = lo.unit === hi.unit ? `${lo.num}–${hi.num}${hi.unit === "%" ? "%" : hi.unit ? " " + hi.unit : ""}` : `${meText(c.metric, c.unit, r.base.p25)}–${meText(c.metric, c.unit, r.base.p75)}`;
+  const b = r.base && !r.base.incl && r.base.n >= 3 ? tr("平时 {x}", { x: range }) : "";
+  const conf = [tr("这期 {n} 天有数据", { n: r.days }), b].filter(Boolean);
+  const root = openDrawer(`<div><div class="k">${esc(tr(c.name))} · ${tr("读数")}</div><h3 id="dr-h">${esc(what)} ${esc(meText(c.metric, c.unit, r.value))}</h3></div>
+    <div class="conf">${conf.map((x) => `<span>${esc(x)}</span>`).join("")}</div><ul class="ev-list">${rows}</ul>`, from, null);
+  bindVerdict(root, d.key, "metric:" + c.metric);
+}
+
+// ---------- 问卷：20 题，一页一题，可以后退 ----------
+
+async function quizDialog() {
+  const q = await call("get_quiz");
+  const ans = q.latest && Array.isArray(q.latest.answers) && q.latest.answers.length === q.items.length ? q.latest.answers.slice() : q.items.map(() => null);
+  let i = 0;
+  const draw = (el) => {
+    const it = q.items[i], last = i === q.items.length - 1, done = ans.every((x) => x != null);
+    el.querySelector("#qz").innerHTML = `<div class="qz-top"><span class="mono">${i + 1} / ${q.items.length}</span><span class="qz-bar"><i style="width:${(((i + (ans[i] != null ? 1 : 0)) / q.items.length) * 100).toFixed(1)}%"></i></span></div>
+      ${i === 0 ? `<p class="note qz-tip">${tr("按平时的你来答，不是想成为的样子。")}</p>` : ""}
+      <p class="qz-q" id="qz-q">${esc(tr(it.text))}</p>
+      <div class="qz-opts" role="radiogroup" aria-labelledby="qz-q">${q.scale.map((s) => `<button class="qz-opt" role="radio" aria-checked="${ans[i] === s.value}" data-v="${s.value}"><i></i>${esc(tr(s.text))}</button>`).join("")}</div>
+      <div class="qz-foot"><button class="mx-btn mx-btn--text" data-qz="back"${i ? "" : " disabled"}>${tr("上一题")}</button>
+        ${last ? `<button class="mx-btn mx-btn--primary" data-qz="done"${done ? "" : " disabled"}>${tr("看对照")}</button>` : `<button class="mx-btn mx-btn--secondary" data-qz="next"${ans[i] != null ? "" : " disabled"}>${tr("下一题")}</button>`}</div>`;
+    const on = el.querySelector('.qz-opt[aria-checked="true"]') || el.querySelector(".qz-opt");
+    if (on) on.focus();
+  };
+  openDialog({
+    title: tr("你以为的你"), ok: null, cancel: false,
+    body: `<div id="qz" class="qz"></div><div class="mx-field-error" id="qz-err" hidden></div>`,
+    onOpen: (el) => {
+      draw(el);
+      const finish = async () => {
+        const err = el.querySelector("#qz-err");
+        try { await call("save_quiz", { answers: ans }); closeDialog(); route(); }
+        catch (e) { err.hidden = false; err.textContent = String(e && e.message ? e.message : e); }
+      };
+      el.addEventListener("click", (e) => {
+        const o = e.target.closest(".qz-opt");
+        if (o) {
+          ans[i] = +o.dataset.v;
+          if (i < q.items.length - 1) { draw(el); setTimeout(() => { if (DLG && DLG.el === el) { i++; draw(el); } }, 160); } else draw(el);
+          return;
+        }
+        const b = e.target.closest("[data-qz]"); if (!b || b.disabled) return;
+        if (b.dataset.qz === "back") { i = Math.max(0, i - 1); draw(el); }
+        else if (b.dataset.qz === "next") { i = Math.min(q.items.length - 1, i + 1); draw(el); }
+        else if (b.dataset.qz === "done") finish();
+      });
+      el.addEventListener("keydown", (e) => {
+        if (/^[1-5]$/.test(e.key)) { const o = el.querySelector(`.qz-opt[data-v="${e.key}"]`); if (o) o.click(); }
+        else if (e.key === "ArrowLeft" && i > 0) { i--; draw(el); }
+        else if (e.key === "ArrowRight" && ans[i] != null && i < q.items.length - 1) { i++; draw(el); }
+      });
+    },
+  });
+}
+
+async function renderMe(arg, arg2) {
+  if (arg === "direction") return arg2 === "projects" ? renderProjects() : renderRules();
+  return renderPortrait(arg ? decodeURIComponent(arg) : null);
+}
+
 const RS = { deleting: null };
 
 /** 把一条规矩识别成能算的三类；识别不了返回 null（交给日总结对照）
@@ -2783,16 +3327,17 @@ function ruleDialog(r, save) {
   });
 }
 
-/** 「方向」页：你想要什么——规矩、项目（以后加待办、每天的意图）。和今天、总结、收支这些「发生了什么」分开 */
-const dirTabs = (on) => `<nav class="mx-utabs dir-tabs">${[["rules", tr("规矩")], ["projects", tr("项目")]].map(([k, v]) =>
-  `<a href="#/direction${k === "rules" ? "" : "/" + k}" class="${k === on ? "is-on" : ""}"${k === on ? ' aria-current="page"' : ""}>${v}</a>`).join("")}</nav>`;
+/** 「方向」（我 → 方向）：你想要什么——规矩、项目。和今天、总结、收支这些「发生了什么」分开；规矩、项目用分段切换 */
+const dirSeg = (on) => `<div class="mx-seg" role="tablist" aria-label="${tr("方向")}">${[["rules", tr("规矩")], ["projects", tr("项目")]].map(([k, v]) =>
+  `<button role="tab" data-dir="${k}" class="${k === on ? "is-on" : ""}" aria-selected="${k === on}">${v}</button>`).join("")}</div>`;
+const bindDirSeg = () => $app.querySelectorAll("[data-dir]").forEach((b) => (b.onclick = () => { location.hash = b.dataset.dir === "rules" ? "#/me/direction" : "#/me/direction/projects"; }));
 
 async function renderProjects() {
   const tk = RT.seq;
   PJ.list = await call("list_projects").catch(() => []);
   if (stale(tk)) return;
-  $app.innerHTML = header(tr("方向")) + dirTabs("projects") + `<div class="reading">${projectsSection() || emptyInline(tr("写过几段摘要后，这里列出认出的项目"))}</div>`;
-  bindProjects();
+  $app.innerHTML = header(tr("我"), dirSeg("projects")) + meTabs("direction") + `<div class="reading">${projectsSection() || emptyInline(tr("写过几段摘要后，这里列出认出的项目"))}</div>`;
+  bindProjects(); bindDirSeg();
 }
 
 async function renderRules() {
@@ -2819,12 +3364,13 @@ async function renderRules() {
       </div>
       ${RS.deleting === r.id ? `<div class="mx-confirm"><div class="mx-confirm-text"><b>${tr("删除这条规矩？")}</b><span>${tr("删了找不回来。")}</span></div><button class="mx-btn mx-btn--secondary" data-act="keep">${tr("取消")}</button><button class="mx-btn mx-btn--danger" data-act="remove">${tr("删除这条")}</button></div>` : ""}
     </div>`;
-  if (stale(tk)) return; $app.innerHTML = header(tr("方向"), `<button class="mx-btn mx-btn--primary" id="add">${tr("加一条规矩")}</button>`) + dirTabs("rules")
+  if (stale(tk)) return; $app.innerHTML = header(tr("我"), dirSeg("rules") + `<button class="mx-btn mx-btn--primary" id="add">${tr("加一条规矩")}</button>`) + meTabs("direction")
     + `<div class="reading" id="rules">
       ${rules.length ? rules.map(row).join("") : emptyInline(tr("用自己的话写一条规矩，比如「21:00 以后不开电脑」"))}
     </div>`;
   const save = async () => { await call("save_rules", { rules: S.rules }); renderRules(); };
   document.getElementById("add").onclick = () => { RS.deleting = null; ruleDialog(null, save); };
+  bindDirSeg();
   const keepBtn = $app.querySelector('[data-act="keep"]');
   if (keepBtn) keepBtn.focus();
   document.getElementById("rules").onclick = async (e) => {
@@ -4407,14 +4953,16 @@ const RT = { seq: 0, snap: new Map() };
 const stale = (tk) => tk !== RT.seq;
 
 async function route() {
-  // 旧地址：规矩并进了「方向」，设备列表并进了设置的「数据」
-  if (/^#\/rules\/?$/.test(location.hash)) history.replaceState(null, "", "#/direction");
+  // 旧地址：规矩并进了「方向」，「方向」并进了「我」的第二个页签，设备列表并进了设置的「数据」
+  if (/^#\/(rules|direction)\/?$/.test(location.hash)) history.replaceState(null, "", "#/me/direction");
+  if (/^#\/direction\/projects\/?$/.test(location.hash)) history.replaceState(null, "", "#/me/direction/projects");
   if (/^#\/devices\/?$/.test(location.hash)) { SS.tab = "data"; history.replaceState(null, "", "#/settings"); }
   const tk = ++RT.seq, key = location.hash || "#/today";
   const [page = "today", arg, arg2] = location.hash.replace(/^#\/?/, "").split("/");
   // 换页就关掉弹层；刚拿到恢复码那个必须点「我已存好」才关
   if (DLG && DLG.closable) closeDialog();
-  S.page = ["today", "summary", "money", "games", "direction", "devices", "settings"].includes(page) ? page : "today";
+  if (DR) { ME.dirty = false; closeDrawer(); }
+  S.page = ["today", "summary", "money", "games", "me", "devices", "settings"].includes(page) ? page : "today";
   // 设置在电脑上是盖在页面上的弹层：底下那页不动，关掉回到它
   if (S.page !== "settings") { SET.back = key; dropSettings(); }
   if (S.page === "settings" && setModal()) return routeSettings(tk);
@@ -4435,7 +4983,7 @@ async function route() {
     if (S.page === "summary") await renderSummary(arg, arg2);
     else if (S.page === "money") await renderMoney(arg);
     else if (S.page === "games") await renderGames(arg);
-    else if (S.page === "direction") await (arg === "projects" ? renderProjects() : renderRules());
+    else if (S.page === "me") await renderMe(arg, arg2);
     else if (S.page === "devices") await renderDevice(decodeURIComponent(arg), arg2);
     else if (S.page === "settings") await renderSettings();
     else { TD.date = /^\d{4}-\d{2}-\d{2}$/.test(arg || "") ? arg : null; await renderToday(); }

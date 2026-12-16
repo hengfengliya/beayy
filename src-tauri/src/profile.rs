@@ -221,12 +221,32 @@ pub fn generate(key: &str) -> Result<Portrait, String> {
     let system = if lang == "en" { format!("{}\n{}", pt::PROMPT, pt::EN_PROMPT) } else { pt::PROMPT.to_string() };
     let t0 = Utc::now();
     let answer = sm.ask_as("portrait", &system, &user);
-    let usage = usage_since(t0);
     let answer = answer.inspect_err(|e| portrait_log(&format!("{key}：{e}")))?;
     let (line, obs) = pt::parse_answer(&answer);
     let cx = pt::Check { pm: &pm, days: &days, texts: &texts };
     let direct = prev.iter().find(|x| x.key == p1.key);
-    let (observations, dropped) = pt::settle(obs, &cx, direct, &feedback);
+    let (observations, mut dropped) = pt::settle(obs, &cx, direct, &feedback);
+    // 自审：再问一次，例子撑不撑得住、有没有反例；没答上来就照原样
+    let refs: Vec<&Portrait> = prev.iter().collect();
+    let head = pt::material_head(&pm, &days, &refs, &feedback, &bigfive);
+    let mut review_system = pt::REVIEW_PROMPT.to_string();
+    if lang == "en" {
+        review_system += "\n输出语言：英文。line 和 text 用英文写，对用户用 you。";
+    }
+    let t1 = Utc::now();
+    let reviewed = sm.ask_as("portrait", &review_system, &pt::review_material(&head, &line, &observations));
+    let review_usage = usage_since(t1);
+    let (line, observations) = match reviewed {
+        Ok(j) => {
+            let (l, keep, gone) = pt::apply_review(&j, &line, observations, &pm);
+            dropped.extend(gone);
+            (l, keep)
+        }
+        Err(e) => {
+            portrait_log(&format!("{key} 自审没做成：{e}"));
+            (line, observations)
+        }
+    };
     for d in &dropped {
         portrait_log(&format!("{key} 丢掉 [{}] {}：{}（{}）", d.id, d.text, d.reason, d.detail));
     }
@@ -245,7 +265,11 @@ pub fn generate(key: &str) -> Result<Portrait, String> {
         type16: pm.type16.clone(),
         bigfive,
         material_tokens: tokens,
-        usage,
+        usage: {
+            let mut u = usage_since(t0);
+            u["review"] = review_usage;
+            u
+        },
     };
     let v = pt::save(&root, &mut out)?;
     portrait_log(&format!(
@@ -318,20 +342,76 @@ pub fn catch_up(today: NaiveDate) -> usize {
 // ---------- 给界面的命令 ----------
 
 /// 一期的画像（不给键给最新的一期，不给版本给最新的一版）
-#[tauri::command(async)]
-pub fn get_portrait(key: Option<String>, version: Option<u32>) -> Result<Value, String> {
-    let root = beayy_core::data_root();
-    let key = key.filter(|k| !k.is_empty()).or_else(|| pt::list(&root).first().and_then(|x| x["key"].as_str().map(String::from))).ok_or("还没有画像")?;
-    let p = pt::load(&root, &key, version).ok_or("这一期还没有画像")?;
-    let mut v = serde_json::to_value(&p).map_err(|e| e.to_string())?;
-    // 每条观察带上用户最近一次的纠正
-    let fb = pt::latest_feedback(&pt::load_feedback(&root));
+/// 一期的画像加上每条观察最近一次的纠正
+fn portrait_value(root: &std::path::Path, key: &str, version: Option<u32>) -> Option<Value> {
+    let p = pt::load(root, key, version)?;
+    let mut v = serde_json::to_value(&p).ok()?;
+    let fb = pt::latest_feedback(&pt::load_feedback(root));
     for o in v["observations"].as_array_mut().into_iter().flatten() {
         if let Some(f) = o["id"].as_str().and_then(|id| fb.get(id)) {
             o["feedback"] = json!({"verdict": f.verdict, "note": f.note, "key": f.key, "at": f.at});
         }
     }
-    Ok(v)
+    Some(v)
+}
+
+#[tauri::command(async)]
+pub fn get_portrait(key: Option<String>, version: Option<u32>) -> Result<Value, String> {
+    let root = beayy_core::data_root();
+    let key = key.filter(|k| !k.is_empty()).or_else(|| pt::list(&root).first().and_then(|x| x["key"].as_str().map(String::from))).ok_or("还没有画像")?;
+    portrait_value(&root, &key, version).ok_or_else(|| "这一期还没有画像".into())
+}
+
+/// 「我」页一次要的全部：有几天数据、有画像的期、这期的画像、维度卡（近 12 期）、16 型、大五对照。
+/// key 不给：kind（week、month、year）里最新的一期；kind 也不给：最新的一期
+#[tauri::command(async)]
+pub fn get_me(key: Option<String>, kind: Option<String>) -> Result<Value, String> {
+    let root = beayy_core::data_root();
+    let all = bp::store::load_days(&root);
+    let today = Local::now().date_naive();
+    let yesterday = today - chrono::Duration::days(1);
+    let periods = pt::list(&root);
+    let status = json!({
+        "days": all.range(..=yesterday).count(),
+        "need": 7,
+        "sources": bp::view::source_days(all.values()),
+        "rules": all.values().any(|d| d.has_source("rules")),
+    });
+    let key = key.filter(|k| !k.is_empty()).or_else(|| {
+        periods.iter().find(|x| kind.as_deref().map(|k| x["kind"] == k).unwrap_or(true)).and_then(|x| x["key"].as_str().map(String::from))
+    });
+    let Some(key) = key else { return Ok(json!({"status": status, "periods": periods, "key": null})) };
+    let p = bp::Period::parse(&key).ok_or("认不出：要 YYYY-MM、YYYY-Www 或 YYYY")?;
+    let portrait = portrait_value(&root, &key, None);
+    let Some(pm) = bp::store::read_period(&root, &key) else {
+        return Ok(json!({"status": status, "periods": periods, "key": key, "portrait": portrait}));
+    };
+    let mut history = vec![];
+    let mut q = p.prev();
+    for _ in 1..bp::view::SERIES {
+        history.push((q.key.clone(), bp::store::read_period(&root, &q.key)));
+        q = q.prev();
+    }
+    history.reverse();
+    let days: BTreeMap<NaiveDate, bp::DayMetrics> = all.range(p.start..=p.end).map(|(d, m)| (*d, m.clone())).collect();
+    let feedback = pt::load_feedback(&root);
+    let fixes = pt::latest_feedback(&feedback).values().filter(|f| f.key == key && f.verdict != "right").count();
+    let quiz = pt::load_quiz(&root);
+    Ok(json!({
+        "status": status,
+        "periods": periods,
+        "key": key,
+        "period": {"kind": p.kind, "from": p.start.to_string(), "to": p.end.to_string(), "upto": pm.to, "partial": p.end >= today,
+            "days": pm.days_with_data, "sources": bp::view::source_days(days.values())},
+        "portrait": portrait,
+        "fixes": fixes,
+        "cards": bp::view::cards(&pm, &history, &days),
+        "type16": bp::view::type16_view(&pm.type16),
+        "figure": bp::view::figure_mods(&pm),
+        "bigfive": bp::bigfive::view(&pm.readings, quiz.as_ref()),
+        // 证据里引用的指标：名字和单位
+        "metrics": bp::registry::METRICS.iter().map(|m| (m.id.to_string(), json!({"name": m.name, "unit": m.unit}))).collect::<serde_json::Map<String, Value>>(),
+    }))
 }
 
 /// 有画像的期，新的在前：[{key, kind, from, to, versions, line, generated_at, observations, code}]
@@ -344,7 +424,14 @@ pub fn list_portraits() -> Value {
 #[tauri::command]
 pub fn save_feedback(key: String, id: String, verdict: String, note: Option<String>) -> Result<(), String> {
     let root = beayy_core::data_root();
-    let text = pt::load(&root, &key, None).and_then(|p| p.observations.into_iter().find(|o| o.id == id)).map(|o| o.text).ok_or("这期画像里没有这条观察")?;
+    // 读数（metric:指标 id）也能纠正：原句记指标名
+    let text = match id.strip_prefix("metric:") {
+        Some(m) => bp::registry::get(m).map(|x| x.name.to_string()).ok_or("这期画像里没有这条观察")?,
+        None => pt::load(&root, &key, None).and_then(|p| p.observations.into_iter().find(|o| o.id == id)).map(|o| o.text).ok_or("这期画像里没有这条观察")?,
+    };
+    if !["right", "wrong", "partial"].contains(&verdict.as_str()) {
+        return Err("纠正只能是对、不完全对或不对".into());
+    }
     pt::add_feedback(
         &root,
         pt::Feedback { id, key, verdict, note: note.unwrap_or_default().trim().to_string(), text, at: Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true) },
@@ -374,4 +461,26 @@ pub fn save_quiz(answers: Vec<Option<u8>>) -> Result<Value, String> {
 pub fn regenerate_portrait(key: String) -> Result<Value, String> {
     generate(&key)?;
     get_portrait(Some(key), None)
+}
+
+/// 16 型卡的分享图：存进下载文件夹，在访达里选中它。返回存下的路径
+#[tauri::command(async)]
+pub fn save_share_image(name: String, png: String) -> Result<String, String> {
+    use base64::Engine;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(png.trim_start_matches("data:image/png;base64,"))
+        .map_err(|e| e.to_string())?;
+    let home = std::env::var("HOME").map_err(|_| "找不到下载文件夹")?;
+    let dir = std::path::Path::new(&home).join("Downloads");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let safe: String = name.chars().map(|c| if c.is_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect();
+    let mut path = dir.join(format!("{safe}.png"));
+    let mut n = 2;
+    while path.exists() {
+        path = dir.join(format!("{safe}-{n}.png"));
+        n += 1;
+    }
+    std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
+    let _ = std::process::Command::new("open").arg("-R").arg(&path).spawn();
+    Ok(path.to_string_lossy().into_owned())
 }

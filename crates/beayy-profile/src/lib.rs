@@ -16,6 +16,7 @@ pub mod portrait;
 pub mod registry;
 pub mod store;
 pub mod type16;
+pub mod view;
 
 pub use day::{compute_day, DayInput, DayMetrics, RuleResult};
 pub use period::{aggregate, Period, PeriodKind, PeriodMetrics};

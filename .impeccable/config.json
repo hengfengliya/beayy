@@ -1,0 +1,14 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "bounce-easing",
+        "value": "cubic-bezier(0.3, 1.4, 0.4, 1)",
+        "createdAt": "2026-12-16T11:33:19.314Z",
+        "reason": "设计系统插画 .mx-illus 浅色块出场轻轻一弹，设计系统定的，只在空状态出现一次"
+      }
+    ]
+  }
+}
