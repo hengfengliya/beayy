@@ -63,6 +63,17 @@ Write rules in your own words, such as "no computer after 22:00" or "less than 3
 
 <p align="center"><img src="docs/images/en/summary-day.png" alt="Daily journal" width="860"></p>
 
+## Who you are, from your own records
+
+The Me page writes a portrait every month and every week from your own records: one line, a few concrete observations (tap any of them to see which days back it up), and how your time, rhythm, focus and phone use compare with your usual range. Mark an observation as wrong and the next one corrects it.
+
+Four axes come straight from the records, no quiz needed: night or day, deep or wide, steady or shifting, rule-keeping or free. Together they make one of 16 types, each with a small clay figure you can save as an image and share. If you like, answer 20 questions to set your own view next to what the records lean toward. Portraits don't count against the official model quota.
+
+<p align="center"><img src="docs/images/en/me.png" alt="Me page: 16 types and 7 dimensions" width="860"></p>
+<p align="center"><img src="docs/images/figures.png" alt="The 16 figures" width="860"></p>
+
+The sidebar has three pages: Today, Reviews and Me. Spending (import WeChat Pay and Alipay bills) and Games (League of Legends matches and Steam play time on Windows) are optional; turn them on in Settings → Features.
+
 ## Ask your own past
 
 Beayy ships a local MCP server. Connect it to Claude Code, Claude Desktop or Cursor and ask things like "what was I working on last Wednesday afternoon?" or "which night did I stay up latest this month?". It's read-only, and the data never leaves your computer.
