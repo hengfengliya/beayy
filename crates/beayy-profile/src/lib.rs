@@ -5,10 +5,14 @@
 //! - 输出：`<数据根>/profile/metrics/` 下每天一份 `YYYY-MM-DD.json`，每周 `YYYY-Www.json`、每月 `YYYY-MM.json`、每年 `YYYY.json`。
 //! - 规矩：断档记「缺」（null），不记 0；每个读数带覆盖率；不够最少天数不出读数。
 //!
+//! 解读和画像（L3、L4）在 [`portrait`]：材料、校验、跨期追踪、画像文件；本 crate 不调模型，由外壳调。大五在 [`bigfive`]。
+//!
 //! 指标登记在 [`registry::METRICS`]，一个指标一行；加指标只加一行和它在 [`day`] 里的算法。
 
+pub mod bigfive;
 pub mod day;
 pub mod period;
+pub mod portrait;
 pub mod registry;
 pub mod store;
 pub mod type16;

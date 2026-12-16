@@ -1,6 +1,6 @@
 [package]
 name = "beayy-profile"
-description = "Beayy 画像的指标层（L2）：从每天的汇总算确定性的指标、周月年汇总、个人基线和 16 型，不调模型"
+description = "Beayy 画像的指标层：从每天的汇总算指标、周月年汇总、个人基线和 16 型（L2），以及画像的材料、校验、跨期追踪和大五（L3、L4），不调模型"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -9,3 +9,4 @@ license.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 chrono.workspace = true
+regex = "1"

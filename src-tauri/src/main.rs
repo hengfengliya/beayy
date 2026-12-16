@@ -15,6 +15,7 @@ mod games;
 mod health;
 mod icons;
 mod mcp;
+mod profile;
 mod summarizer;
 mod sync;
 mod tune;
@@ -280,6 +281,42 @@ fn main() {
     if let Some(code) = sync::cli(&args) {
         std::process::exit(code);
     }
+    if args.get(1).map(|a| a == "--profile-rebuild").unwrap_or(false) {
+        // 画像指标：把历史全部补算（可给起始日 YYYY-MM-DD），写 <数据根>/profile/metrics/
+        let from = args.get(2).and_then(|s| chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d").ok());
+        if let Err(e) = profile::rebuild(from) {
+            eprintln!("{e}");
+            std::process::exit(1);
+        }
+        return;
+    }
+    if args.get(1).map(|a| a == "--portrait-material").unwrap_or(false) {
+        // 画像：打印一期给模型的材料，不调模型
+        match profile::material_of(args.get(2).map(String::as_str).unwrap_or("")) {
+            Ok(t) => println!("{t}"),
+            Err(e) => {
+                eprintln!("{e}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
+    if args.get(1).map(|a| a == "--portrait").unwrap_or(false) {
+        // 画像：手动重出一期（YYYY-Www、YYYY-MM、YYYY），存成新的一版，打印出来
+        match profile::generate(args.get(2).map(String::as_str).unwrap_or("")) {
+            Ok(p) => println!("{}", serde_json::to_string_pretty(&p).unwrap_or_default()),
+            Err(e) => {
+                eprintln!("{e}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
+    if args.get(1).map(|a| a == "--profile-dump").unwrap_or(false) {
+        // 画像指标：打印一天（YYYY-MM-DD）或一期（YYYY-Www、YYYY-MM、YYYY）
+        println!("{}", serde_json::to_string_pretty(&profile::dump(args.get(2).map(String::as_str).unwrap_or(""))).unwrap_or_default());
+        return;
+    }
     if args.get(1).map(|a| a == "--daily").unwrap_or(false) && args.get(2).map(|a| a == "catch-up").unwrap_or(false) {
         // 调试用：跑一遍定时的补写（最近 7 天的日总结、最近两周的周总结），直到没有要写的
         daily::catch_up_all();
@@ -460,7 +497,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             get_status, phone_read_now, set_paused, set_login_item, quit_app, open_permission, open_data_dir, dev_report,
             data::list_days, data::get_day, data::get_rules, data::save_rules,
-            data::get_settings, data::save_settings, storage::storage_stats, data::llm_status, data::set_api_key, data::set_relay_token, data::delete_since, data::list_devices, data::rename_device, data::set_place_label, data::recent_events, data::set_place_pick, data::clear_place_pick, data::list_place_labels, data::place_stats, data::edit_place_label, amap::set_amap_key, amap::amap_around, amap::amap_search, amap::amap_map, amap::amap_js_config, amap::set_amap_js, icons::get_icons, daily::generate_daily, daily::daily_status, daily::get_week, daily::generate_weekly, daily::get_month, daily::generate_monthly, tune::preview_focus, tune::preview_style, tune::ai_write_note, data::get_range, data::llm_usage, data::test_model, fonts::list_fonts,
+            data::get_settings, data::save_settings, storage::storage_stats, data::llm_status, data::set_api_key, data::set_relay_token, data::delete_since, data::list_devices, data::rename_device, data::set_place_label, data::recent_events, data::set_place_pick, data::clear_place_pick, data::list_place_labels, data::place_stats, data::edit_place_label, amap::set_amap_key, amap::amap_around, amap::amap_search, amap::amap_map, amap::amap_js_config, amap::set_amap_js, icons::get_icons, daily::generate_daily, daily::daily_status, daily::get_week, daily::generate_weekly, daily::get_month, daily::generate_monthly, profile::get_portrait, profile::list_portraits, profile::save_feedback, profile::get_quiz, profile::save_quiz, profile::regenerate_portrait, tune::preview_focus, tune::preview_style, tune::ai_write_note, data::get_range, data::llm_usage, data::test_model, fonts::list_fonts,
             bills::import_bills, bills::pick_bill_files, bills::rebuild_bills, bills::delete_bill_import, money::get_bills, money::get_bill, money::set_bill_class, money::classify_bills_ai, money::money_overview, money::generate_money_insight, games::games_overview, games::get_game, games::game_icons,
             data::get_profile, data::save_profile, data::list_projects, data::merge_project, data::set_project_domain,
             sync::sync_status, sync::sync_now,

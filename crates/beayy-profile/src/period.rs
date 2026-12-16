@@ -40,14 +40,34 @@ impl Period {
             PeriodKind::Week => {
                 let start = d - Duration::days(d.weekday().num_days_from_monday() as i64);
                 let w = start.iso_week();
-                Period { kind, key: format!("{}-W{:02}", w.year(), w.week()), start, end: start + Duration::days(6) }
+                Period {
+                    kind,
+                    key: format!("{}-W{:02}", w.year(), w.week()),
+                    start,
+                    end: start + Duration::days(6),
+                }
             }
             PeriodKind::Month => {
                 let start = NaiveDate::from_ymd_opt(d.year(), d.month(), 1).unwrap();
-                let next = if d.month() == 12 { NaiveDate::from_ymd_opt(d.year() + 1, 1, 1) } else { NaiveDate::from_ymd_opt(d.year(), d.month() + 1, 1) }.unwrap();
-                Period { kind, key: start.format("%Y-%m").to_string(), start, end: next - Duration::days(1) }
+                let next = if d.month() == 12 {
+                    NaiveDate::from_ymd_opt(d.year() + 1, 1, 1)
+                } else {
+                    NaiveDate::from_ymd_opt(d.year(), d.month() + 1, 1)
+                }
+                .unwrap();
+                Period {
+                    kind,
+                    key: start.format("%Y-%m").to_string(),
+                    start,
+                    end: next - Duration::days(1),
+                }
             }
-            PeriodKind::Year => Period { kind, key: d.year().to_string(), start: NaiveDate::from_ymd_opt(d.year(), 1, 1).unwrap(), end: NaiveDate::from_ymd_opt(d.year(), 12, 31).unwrap() },
+            PeriodKind::Year => Period {
+                kind,
+                key: d.year().to_string(),
+                start: NaiveDate::from_ymd_opt(d.year(), 1, 1).unwrap(),
+                end: NaiveDate::from_ymd_opt(d.year(), 12, 31).unwrap(),
+            },
         }
     }
 
@@ -58,14 +78,20 @@ impl Period {
     /// 认 2026-W50、2026-12、2026
     pub fn parse(s: &str) -> Option<Period> {
         if let Some((y, w)) = s.split_once("-W") {
-            let d = NaiveDate::from_isoywd_opt(y.parse().ok()?, w.parse().ok()?, chrono::Weekday::Mon)?;
+            let d =
+                NaiveDate::from_isoywd_opt(y.parse().ok()?, w.parse().ok()?, chrono::Weekday::Mon)?;
             return Some(Period::of(PeriodKind::Week, d));
         }
         if s.len() == 7 {
-            return NaiveDate::parse_from_str(&format!("{s}-01"), "%Y-%m-%d").ok().map(|d| Period::of(PeriodKind::Month, d));
+            return NaiveDate::parse_from_str(&format!("{s}-01"), "%Y-%m-%d")
+                .ok()
+                .map(|d| Period::of(PeriodKind::Month, d));
         }
         if s.len() == 4 {
-            return Some(Period::of(PeriodKind::Year, NaiveDate::from_ymd_opt(s.parse().ok()?, 1, 1)?));
+            return Some(Period::of(
+                PeriodKind::Year,
+                NaiveDate::from_ymd_opt(s.parse().ok()?, 1, 1)?,
+            ));
         }
         None
     }
@@ -156,14 +182,37 @@ pub(crate) fn baseline_of(mut xs: Vec<f64>, v: f64, incl: bool) -> Baseline {
     let (p25, p50, p75) = (quantile(&xs, 0.25), quantile(&xs, 0.5), quantile(&xs, 0.75));
     let below = xs.iter().filter(|x| **x < v).count() as f64;
     let same = xs.iter().filter(|x| **x == v).count() as f64;
-    let outside = if v > p75 { Some("high".to_string()) } else if v < p25 { Some("low".to_string()) } else { None };
-    Baseline { n: xs.len(), p25: round(p25), p50: round(p50), p75: round(p75), pct: round((below + same / 2.0) / xs.len() as f64 * 100.0), outside, incl }
+    let outside = if v > p75 {
+        Some("high".to_string())
+    } else if v < p25 {
+        Some("low".to_string())
+    } else {
+        None
+    };
+    Baseline {
+        n: xs.len(),
+        p25: round(p25),
+        p50: round(p50),
+        p75: round(p75),
+        pct: round((below + same / 2.0) / xs.len() as f64 * 100.0),
+        outside,
+        incl,
+    }
 }
 
 /// 一段日子（按日历排，没有文件的天是 None）上的一个读数：（数，表，有数据的天数）
-pub fn stat(m: &Metric, days: &[Option<&DayMetrics>], seen_before: &BTreeSet<String>) -> (Option<f64>, Option<BTreeMap<String, f64>>, u32) {
+pub fn stat(
+    m: &Metric,
+    days: &[Option<&DayMetrics>],
+    seen_before: &BTreeSet<String>,
+) -> (Option<f64>, Option<BTreeMap<String, f64>>, u32) {
     let vals = |id: &str| -> Vec<f64> { days.iter().flatten().filter_map(|d| d.get(id)).collect() };
-    let maps = |id: &str| -> Vec<&BTreeMap<String, f64>> { days.iter().flatten().filter_map(|d| d.maps.get(id)).collect() };
+    let maps = |id: &str| -> Vec<&BTreeMap<String, f64>> {
+        days.iter()
+            .flatten()
+            .filter_map(|d| d.maps.get(id))
+            .collect()
+    };
     let summed = |id: &str| -> BTreeMap<String, f64> {
         let mut out = BTreeMap::new();
         for m in maps(id) {
@@ -199,8 +248,14 @@ pub fn stat(m: &Metric, days: &[Option<&DayMetrics>], seen_before: &BTreeSet<Str
             (x.iter().cloned().reduce(f64::max), None, x.len() as u32)
         }
         Agg::Ratio(a, b) => {
-            let pairs: Vec<(f64, f64)> = days.iter().flatten().filter_map(|d| Some((d.get(a)?, d.get(b)?))).collect();
-            let (n, s) = pairs.iter().fold((0.0, 0.0), |acc, (x, y)| (acc.0 + x, acc.1 + y));
+            let pairs: Vec<(f64, f64)> = days
+                .iter()
+                .flatten()
+                .filter_map(|d| Some((d.get(a)?, d.get(b)?)))
+                .collect();
+            let (n, s) = pairs
+                .iter()
+                .fold((0.0, 0.0), |acc, (x, y)| (acc.0 + x, acc.1 + y));
             ((s > 0.0).then(|| n / s), None, pairs.len() as u32)
         }
         Agg::Share(id) => (None, share(summed(id), None), maps(id).len() as u32),
@@ -215,12 +270,19 @@ pub fn stat(m: &Metric, days: &[Option<&DayMetrics>], seen_before: &BTreeSet<Str
                     e.1 += 1.0;
                 }
             }
-            let out: BTreeMap<String, f64> = acc.into_iter().map(|(k, (s, n))| (k, round(s / n))).collect();
+            let out: BTreeMap<String, f64> = acc
+                .into_iter()
+                .map(|(k, (s, n))| (k, round(s / n)))
+                .collect();
             (None, (!out.is_empty()).then_some(out), ms.len() as u32)
         }
         Agg::ArgMax(id) => {
             let s = summed(id);
-            let best = s.iter().filter(|(_, v)| **v > 0.0).max_by(|a, b| a.1.partial_cmp(b.1).unwrap()).and_then(|(k, _)| k.parse::<f64>().ok());
+            let best = s
+                .iter()
+                .filter(|(_, v)| **v > 0.0)
+                .max_by(|a, b| a.1.partial_cmp(b.1).unwrap())
+                .and_then(|(k, _)| k.parse::<f64>().ok());
             (best, None, maps(id).len() as u32)
         }
         Agg::NewKeys(id) => {
@@ -234,12 +296,18 @@ pub fn stat(m: &Metric, days: &[Option<&DayMetrics>], seen_before: &BTreeSet<Str
                 }
             }
             let n = new.len() as f64;
-            ((!ms.is_empty()).then_some(n), (!new.is_empty()).then_some(new), ms.len() as u32)
+            (
+                (!ms.is_empty()).then_some(n),
+                (!new.is_empty()).then_some(new),
+                ms.len() as u32,
+            )
         }
         Agg::Streak(kept) => {
             let (mut best, mut cur, mut n) = (0u32, 0u32, 0u32);
             for d in days {
-                let state = d.and_then(|d| Some((d.get("rules.kept")?, d.get("rules.judged")?))).filter(|(_, j)| *j > 0.0);
+                let state = d
+                    .and_then(|d| Some((d.get("rules.kept")?, d.get("rules.judged")?)))
+                    .filter(|(_, j)| *j > 0.0);
                 match state {
                     Some((k, j)) => {
                         n += 1;
@@ -261,10 +329,17 @@ pub fn stat(m: &Metric, days: &[Option<&DayMetrics>], seen_before: &BTreeSet<Str
 
 /// 有标量读数、能和自己历史比的汇总方法
 fn comparable(m: &Metric) -> bool {
-    matches!(m.agg, Agg::Mean(_) | Agg::Std(_) | Agg::Max(_) | Agg::Ratio(..))
+    matches!(
+        m.agg,
+        Agg::Mean(_) | Agg::Std(_) | Agg::Max(_) | Agg::Ratio(..)
+    )
 }
 
-fn slice<'a>(all: &'a BTreeMap<NaiveDate, DayMetrics>, from: NaiveDate, to: NaiveDate) -> Vec<Option<&'a DayMetrics>> {
+fn slice<'a>(
+    all: &'a BTreeMap<NaiveDate, DayMetrics>,
+    from: NaiveDate,
+    to: NaiveDate,
+) -> Vec<Option<&'a DayMetrics>> {
     let mut out = vec![];
     let mut d = from;
     while d <= to {
@@ -275,7 +350,12 @@ fn slice<'a>(all: &'a BTreeMap<NaiveDate, DayMetrics>, from: NaiveDate, to: Naiv
 }
 
 /// [from, to] 从 to 往回按 7 天一块算同一个读数，块里有数据的天数够 min(最少天数, 4) 才算
-fn blocks_of(m: &Metric, all: &BTreeMap<NaiveDate, DayMetrics>, from: NaiveDate, to: NaiveDate) -> Vec<f64> {
+fn blocks_of(
+    m: &Metric,
+    all: &BTreeMap<NaiveDate, DayMetrics>,
+    from: NaiveDate,
+    to: NaiveDate,
+) -> Vec<f64> {
     let need = m.min_days.clamp(1, 4);
     let mut out = vec![];
     let mut hi = to;
@@ -290,8 +370,19 @@ fn blocks_of(m: &Metric, all: &BTreeMap<NaiveDate, DayMetrics>, from: NaiveDate,
     out
 }
 
-fn period_baseline(m: &Metric, all: &BTreeMap<NaiveDate, DayMetrics>, p: &Period, to: NaiveDate, v: f64) -> Option<Baseline> {
-    let before = blocks_of(m, all, p.start - Duration::days(BASE_DAYS), p.start - Duration::days(1));
+fn period_baseline(
+    m: &Metric,
+    all: &BTreeMap<NaiveDate, DayMetrics>,
+    p: &Period,
+    to: NaiveDate,
+    v: f64,
+) -> Option<Baseline> {
+    let before = blocks_of(
+        m,
+        all,
+        p.start - Duration::days(BASE_DAYS),
+        p.start - Duration::days(1),
+    );
     if before.len() >= MIN_BLOCKS {
         return Some(baseline_of(before, v, false));
     }
@@ -301,17 +392,28 @@ fn period_baseline(m: &Metric, all: &BTreeMap<NaiveDate, DayMetrics>, p: &Period
 
 /// 每天文件的基线：平均型的指标，和前 90 天每天的值比
 pub fn day_baseline(d: &mut DayMetrics, all: &BTreeMap<NaiveDate, DayMetrics>) {
-    let Ok(date) = NaiveDate::parse_from_str(&d.date, "%Y-%m-%d") else { return };
+    let Ok(date) = NaiveDate::parse_from_str(&d.date, "%Y-%m-%d") else {
+        return;
+    };
     d.baseline.clear();
     for m in METRICS {
         let Agg::Mean(id) = m.agg else { continue };
         let Some(v) = d.get(id) else { continue };
-        let window = |from: NaiveDate, to: NaiveDate| -> Vec<f64> { slice(all, from, to).into_iter().flatten().filter_map(|x| x.get(id)).collect() };
+        let window = |from: NaiveDate, to: NaiveDate| -> Vec<f64> {
+            slice(all, from, to)
+                .into_iter()
+                .flatten()
+                .filter_map(|x| x.get(id))
+                .collect()
+        };
         let before = window(date - Duration::days(BASE_DAYS), date - Duration::days(1));
         let b = if before.len() >= MIN_BASE_DAYS {
             Some(baseline_of(before, v, false))
         } else {
-            let mut incl = window(date - Duration::days(BASE_DAYS - 1), date - Duration::days(1));
+            let mut incl = window(
+                date - Duration::days(BASE_DAYS - 1),
+                date - Duration::days(1),
+            );
             incl.push(v);
             (incl.len() >= MIN_BASE_DAYS).then(|| baseline_of(incl, v, true))
         };
@@ -321,19 +423,38 @@ pub fn day_baseline(d: &mut DayMetrics, all: &BTreeMap<NaiveDate, DayMetrics>) {
     }
 }
 
-fn readings(p: &Period, all: &BTreeMap<NaiveDate, DayMetrics>, until: NaiveDate, with_base: bool) -> (BTreeMap<String, Reading>, u32, NaiveDate) {
+fn readings(
+    p: &Period,
+    all: &BTreeMap<NaiveDate, DayMetrics>,
+    until: NaiveDate,
+    with_base: bool,
+) -> (BTreeMap<String, Reading>, u32, NaiveDate) {
     let to = p.end.min(until);
-    let days = if to >= p.start { slice(all, p.start, to) } else { vec![] };
+    let days = if to >= p.start {
+        slice(all, p.start, to)
+    } else {
+        vec![]
+    };
     let total = days.len() as u32;
     let mut out = BTreeMap::new();
     for m in METRICS {
         // 新出现的名字：和这期之前全部历史里同一张表比
         let seen: BTreeSet<String> = match m.agg {
-            Agg::NewKeys(id) => all.range(..p.start).filter_map(|(_, d)| d.maps.get(id)).flat_map(|m| m.keys().cloned()).collect(),
+            Agg::NewKeys(id) => all
+                .range(..p.start)
+                .filter_map(|(_, d)| d.maps.get(id))
+                .flat_map(|m| m.keys().cloned())
+                .collect(),
             _ => BTreeSet::new(),
         };
         let (v, map, n) = stat(m, &days, &seen);
-        let status = if matches!(m.agg, Agg::Missing) || n == 0 { "missing" } else if n < m.min_days { "few" } else { "ok" };
+        let status = if matches!(m.agg, Agg::Missing) || n == 0 {
+            "missing"
+        } else if n < m.min_days {
+            "few"
+        } else {
+            "ok"
+        };
         let ok = status == "ok";
         let value = v.filter(|_| ok).map(round);
         let base = match (with_base && comparable(m), value) {
@@ -348,7 +469,11 @@ fn readings(p: &Period, all: &BTreeMap<NaiveDate, DayMetrics>, until: NaiveDate,
                 map: map.filter(|_| ok),
                 days: n,
                 total,
-                coverage: if total > 0 { round(n as f64 / total as f64) } else { 0.0 },
+                coverage: if total > 0 {
+                    round(n as f64 / total as f64)
+                } else {
+                    0.0
+                },
                 base,
                 ..Default::default()
             },
@@ -359,7 +484,12 @@ fn readings(p: &Period, all: &BTreeMap<NaiveDate, DayMetrics>, until: NaiveDate,
 }
 
 /// 算一期：读数、基线、比上期、16 型。until＝算到哪天（通常是今天）
-pub fn aggregate(p: &Period, all: &BTreeMap<NaiveDate, DayMetrics>, until: NaiveDate, th: &crate::type16::Thresholds) -> PeriodMetrics {
+pub fn aggregate(
+    p: &Period,
+    all: &BTreeMap<NaiveDate, DayMetrics>,
+    until: NaiveDate,
+    th: &crate::type16::Thresholds,
+) -> PeriodMetrics {
     let (mut cur, with_data, to) = readings(p, all, until, true);
     let (prev, _, _) = readings(&p.prev(), all, until, false);
     for (id, r) in cur.iter_mut() {
@@ -370,11 +500,24 @@ pub fn aggregate(p: &Period, all: &BTreeMap<NaiveDate, DayMetrics>, until: Naive
             _ => None,
         };
         if let (Some(a), Some(b)) = (&r.map, &q.map) {
-            r.map_delta = Some(a.iter().map(|(k, v)| (k.clone(), round(v - b.get(k).copied().unwrap_or(0.0)))).collect());
+            r.map_delta = Some(
+                a.iter()
+                    .map(|(k, v)| (k.clone(), round(v - b.get(k).copied().unwrap_or(0.0))))
+                    .collect(),
+            );
         }
     }
     let type16 = crate::type16::judge(&cur, th);
-    PeriodMetrics { v: crate::VERSION, kind: p.kind, key: p.key.clone(), from: p.start.format("%Y-%m-%d").to_string(), to: to.format("%Y-%m-%d").to_string(), days_with_data: with_data, readings: cur, type16 }
+    PeriodMetrics {
+        v: crate::VERSION,
+        kind: p.kind,
+        key: p.key.clone(),
+        from: p.start.format("%Y-%m-%d").to_string(),
+        to: to.format("%Y-%m-%d").to_string(),
+        days_with_data: with_data,
+        readings: cur,
+        type16,
+    }
 }
 
 #[cfg(test)]
@@ -388,7 +531,12 @@ mod tests {
 
     /// 手写的一天：只给几个数
     fn day(date: NaiveDate, vals: &[(&str, f64)]) -> DayMetrics {
-        let mut m = DayMetrics { v: 1, date: date.format("%Y-%m-%d").to_string(), offset_min: 480, ..Default::default() };
+        let mut m = DayMetrics {
+            v: 1,
+            date: date.format("%Y-%m-%d").to_string(),
+            offset_min: 480,
+            ..Default::default()
+        };
         for id in registry::day_ids() {
             m.values.insert(id.into(), None);
         }
@@ -402,7 +550,10 @@ mod tests {
     #[test]
     fn period_keys() {
         let p = Period::of(PeriodKind::Week, d("2026-12-16"));
-        assert_eq!((p.key.as_str(), p.start, p.end), ("2026-W51", d("2026-12-14"), d("2026-12-20")));
+        assert_eq!(
+            (p.key.as_str(), p.start, p.end),
+            ("2026-W51", d("2026-12-14"), d("2026-12-20"))
+        );
         assert_eq!(Period::parse("2026-W51"), Some(p.clone()));
         assert_eq!(p.prev().key, "2026-W50");
         let mo = Period::parse("2026-02").unwrap();
@@ -410,7 +561,10 @@ mod tests {
         assert_eq!(mo.prev().key, "2026-01");
         assert_eq!(Period::parse("2027").unwrap().prev().key, "2026");
         // 跨年的周：2026-12-31 是 2026-W53
-        assert_eq!(Period::of(PeriodKind::Week, d("2027-01-01")).key, "2026-W53");
+        assert_eq!(
+            Period::of(PeriodKind::Week, d("2027-01-01")).key,
+            "2026-W53"
+        );
     }
 
     #[test]
@@ -421,11 +575,17 @@ mod tests {
             let dt = d(&format!("2026-03-{k:02}"));
             all.insert(dt, day(dt, &[("time.computer_sec", x)]));
         }
-        all.get_mut(&d("2026-03-01")).unwrap().values.insert("phone.total_sec".into(), Some(100.0));
+        all.get_mut(&d("2026-03-01"))
+            .unwrap()
+            .values
+            .insert("phone.total_sec".into(), Some(100.0));
         let p = Period::of(PeriodKind::Month, d("2026-03-01"));
         let pm = aggregate(&p, &all, d("2026-03-10"), &Default::default());
         let r = &pm.readings["time.computer_sec"];
-        assert_eq!((r.status.as_str(), r.value, r.days, r.total), ("ok", Some(7200.0), 3, 10));
+        assert_eq!(
+            (r.status.as_str(), r.value, r.days, r.total),
+            ("ok", Some(7200.0), 3, 10)
+        );
         assert_eq!(r.coverage, 0.3);
         let ph = &pm.readings["phone.total_sec"];
         assert_eq!((ph.status.as_str(), ph.value), ("few", None));
@@ -441,21 +601,42 @@ mod tests {
         let kept = [true, true, false, true, true, true, false, false];
         for (i, k) in kept.iter().enumerate() {
             let dt = d("2026-04-01") + Duration::days(i as i64);
-            let mut m = day(dt, &[("rules.judged", 2.0), ("rules.kept", if *k { 2.0 } else { 1.0 }), ("rhythm.sleep_onset", [0.0, 60.0][i % 2])]);
-            m.maps.insert("place.keys".into(), BTreeMap::from([("家".to_string(), 1000.0), (format!("@{i}"), 10.0)]));
+            let mut m = day(
+                dt,
+                &[
+                    ("rules.judged", 2.0),
+                    ("rules.kept", if *k { 2.0 } else { 1.0 }),
+                    ("rhythm.sleep_onset", [0.0, 60.0][i % 2]),
+                ],
+            );
+            m.maps.insert(
+                "place.keys".into(),
+                BTreeMap::from([("家".to_string(), 1000.0), (format!("@{i}"), 10.0)]),
+            );
             all.insert(dt, m);
         }
         // 3 月去过 @0
         let mut march = day(d("2026-03-20"), &[]);
-        march.maps.insert("place.keys".into(), BTreeMap::from([("@0".to_string(), 10.0)]));
+        march.maps.insert(
+            "place.keys".into(),
+            BTreeMap::from([("@0".to_string(), 10.0)]),
+        );
         all.insert(d("2026-03-20"), march);
-        let pm = aggregate(&Period::parse("2026-04").unwrap(), &all, d("2026-04-30"), &Default::default());
+        let pm = aggregate(
+            &Period::parse("2026-04").unwrap(),
+            &all,
+            d("2026-04-30"),
+            &Default::default(),
+        );
         let r = |k: &str| pm.readings[k].value;
         assert_eq!(r("rules.kept_ratio"), Some(round(13.0 / 16.0)));
         assert_eq!(r("rules.streak_kept"), Some(3.0));
         assert_eq!(r("rules.streak_broken"), Some(2.0));
         // 0、60 交替 8 天：样本标准差
-        assert_eq!(r("rhythm.sleep_onset_sd"), Some(round((8.0 * 900.0 / 7.0f64).sqrt())));
+        assert_eq!(
+            r("rhythm.sleep_onset_sd"),
+            Some(round((8.0 * 900.0 / 7.0f64).sqrt()))
+        );
         // 家、@1…@7 是新的，@0 三月去过
         assert_eq!(r("place.new"), Some(8.0));
         let top = pm.readings["place.top"].map.clone().unwrap();
@@ -469,11 +650,20 @@ mod tests {
         // 1–3 月每天 2 小时电脑，4 月每天 6 小时
         let mut dt = d("2026-01-01");
         while dt <= d("2026-04-30") {
-            let x = if dt.month() == 4 { 6.0 * 3600.0 } else { 2.0 * 3600.0 + (dt.ordinal() % 5) as f64 * 600.0 };
+            let x = if dt.month() == 4 {
+                6.0 * 3600.0
+            } else {
+                2.0 * 3600.0 + (dt.ordinal() % 5) as f64 * 600.0
+            };
             all.insert(dt, day(dt, &[("time.computer_sec", x)]));
             dt += Duration::days(1);
         }
-        let pm = aggregate(&Period::parse("2026-04").unwrap(), &all, d("2026-04-30"), &Default::default());
+        let pm = aggregate(
+            &Period::parse("2026-04").unwrap(),
+            &all,
+            d("2026-04-30"),
+            &Default::default(),
+        );
         let r = &pm.readings["time.computer_sec"];
         let b = r.base.as_ref().unwrap();
         assert!(!b.incl);

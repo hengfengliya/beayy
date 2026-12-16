@@ -11,6 +11,8 @@ use std::collections::{BTreeMap, BTreeSet};
 pub const DEEP_MIN: f64 = 45.0;
 /// 在电脑前的两段隔不到这么久（秒）算连着
 pub const JOIN_GAP: f64 = 5.0 * 60.0;
+/// 看不出项目的一段超过这么久（秒）打断连续（摘要缺了，不知道在做什么）
+pub const UNKNOWN_MAX: f64 = 30.0 * 60.0;
 /// 不到这么久（秒）的在电脑前区间算碎片
 pub const FRAGMENT_SEC: f64 = 15.0 * 60.0;
 /// 摘要里一个项目占到这么多才算这段的主项目，否则这段算「混合」
@@ -20,19 +22,77 @@ pub const NIGHT_FROM: u32 = 18;
 pub const NIGHT_TO: u32 = 5;
 /// 21 点以后算晚（同日总结和今天页的「硬停」）
 pub const LATE_FROM: u32 = 21;
+/// 对话的人：当天说话至少这么久（秒）才算一个人
+pub const PERSON_MIN_SEC: f64 = 5.0 * 60.0;
 /// 不到 1 分钟就放下的拿起算短时拿起（同今天页「零碎」）
 pub const BRIEF_SEC: f64 = 60.0;
 
 /// 手机娱乐类 app（短视频、视频、直播、小说、信息流、游戏）：bundle id 或包名里含这些（小写）
 const ENTERTAINMENT: &[&str] = &[
-    "aweme", "musically", "tiktok", "xingin", "dragon.read", "bili", "kuaishou", "gifmaker", "weibo", "youtube", "qqlive", "youku", "iqiyi", "netflix",
-    "douyu", "huya", "mgtv", "xigua", "zhihu", "reddit", "instagram", "twitter", "com.atebits", "smoba", "tmgp", "mihoyo", "supercell", "netease.g", "game",
+    "aweme",
+    "musically",
+    "tiktok",
+    "xingin",
+    "dragon.read",
+    "bili",
+    "kuaishou",
+    "gifmaker",
+    "weibo",
+    "youtube",
+    "qqlive",
+    "youku",
+    "iqiyi",
+    "netflix",
+    "douyu",
+    "huya",
+    "mgtv",
+    "xigua",
+    "zhihu",
+    "reddit",
+    "instagram",
+    "twitter",
+    "com.atebits",
+    "smoba",
+    "tmgp",
+    "mihoyo",
+    "supercell",
+    "netease.g",
+    "game",
 ];
 /// 沟通类 app（聊天、邮件、会议）：bundle id、包名或 app 名里含这些（小写）
 const COMM: &[&str] = &[
-    "com.tencent.xin", "com.tencent.mm", "wechat", "微信", "lark", "feishu", "飞书", "wework", "企业微信", "dingtalk", "钉钉", "mobileqq", "com.tencent.qq", "tencent.qq",
-    "com.apple.mobilesms", "com.apple.ichat", "messages", "信息", "telegram", "whatsapp", "slack", "discord", "com.apple.mobilephone", "facetime", "zoom", "tencent.meeting",
-    "腾讯会议", "com.apple.mail", "mobilemail", "outlook", "邮件", "mail",
+    "com.tencent.xin",
+    "com.tencent.mm",
+    "wechat",
+    "微信",
+    "lark",
+    "feishu",
+    "飞书",
+    "wework",
+    "企业微信",
+    "dingtalk",
+    "钉钉",
+    "mobileqq",
+    "com.tencent.qq",
+    "tencent.qq",
+    "com.apple.mobilesms",
+    "com.apple.ichat",
+    "messages",
+    "信息",
+    "telegram",
+    "whatsapp",
+    "slack",
+    "discord",
+    "com.apple.mobilephone",
+    "facetime",
+    "zoom",
+    "tencent.meeting",
+    "腾讯会议",
+    "com.apple.mail",
+    "mobilemail",
+    "outlook",
+    "邮件",
+    "mail",
 ];
 
 fn has_any(s: &str, keys: &[&str]) -> bool {
@@ -69,6 +129,10 @@ pub struct DayInput {
     pub line: Option<String>,
     /// 每小时摘要的标题（给解读层的原料）
     pub hour_titles: Vec<String>,
+    /// 次日 0–5 点在电脑前的区间（算这天最后一次用电脑）
+    pub next_dawn: Vec<(DateTime<Utc>, DateTime<Utc>)>,
+    /// 次日 0–5 点用手机的会话（get_day 的 phone.sessions 原样；算这天最后一次用设备）
+    pub next_dawn_phone: Vec<Value>,
 }
 
 /// 每天文件（profile/metrics/YYYY-MM-DD.json）
@@ -104,7 +168,9 @@ impl DayMetrics {
 }
 
 fn iso(v: &Value) -> Option<DateTime<Utc>> {
-    DateTime::parse_from_rfc3339(v.as_str()?).ok().map(|t| t.with_timezone(&Utc))
+    DateTime::parse_from_rfc3339(v.as_str()?)
+        .ok()
+        .map(|t| t.with_timezone(&Utc))
 }
 
 fn num(v: &Value) -> Option<f64> {
@@ -118,8 +184,12 @@ struct Ctx {
 
 impl Ctx {
     fn new(date: NaiveDate, offset_min: i32) -> Ctx {
-        let tz = FixedOffset::east_opt(offset_min * 60).unwrap_or(FixedOffset::east_opt(0).unwrap());
-        let start = tz.from_local_datetime(&date.and_hms_opt(0, 0, 0).unwrap()).unwrap().with_timezone(&Utc);
+        let tz =
+            FixedOffset::east_opt(offset_min * 60).unwrap_or(FixedOffset::east_opt(0).unwrap());
+        let start = tz
+            .from_local_datetime(&date.and_hms_opt(0, 0, 0).unwrap())
+            .unwrap()
+            .with_timezone(&Utc);
         Ctx { tz, start }
     }
     fn at(&self, h: u32) -> DateTime<Utc> {
@@ -150,10 +220,12 @@ fn overlap(a: DateTime<Utc>, b: DateTime<Utc>, from: DateTime<Utc>, to: DateTime
 enum Label {
     /// 没有摘要，或摘要里看不出项目：并进前后的块
     Unknown,
-    /// 几件事混着，谁都不到一半：打断连续
+    /// 几件事混着，谁都不到一半，或在消遣：打断连续，不算深度块
     Mixed,
     Project(String),
 }
+
+const LEISURE: &str = "\u{0}消遣";
 
 fn label_of(seg: &Value) -> Label {
     let parts = match seg["parts"].as_array() {
@@ -162,10 +234,20 @@ fn label_of(seg: &Value) -> Label {
     };
     let mut by: BTreeMap<String, f64> = BTreeMap::new();
     for x in parts {
-        *by.entry(x["project"].as_str().unwrap_or("").to_string()).or_default() += x["share"].as_f64().unwrap_or(0.0);
+        // 消遣（影音、刷信息流、游戏）和为了休闲的不算专注：归成一类，占多数时这段不进深度块
+        let leisure = x["domain"] == "休闲"
+            || ["影音", "刷信息流", "游戏", "消遣"].contains(&x["activity"].as_str().unwrap_or(""));
+        let key = if leisure {
+            LEISURE.to_string()
+        } else {
+            x["project"].as_str().unwrap_or("").to_string()
+        };
+        *by.entry(key).or_default() += x["share"].as_f64().unwrap_or(0.0);
     }
-    let (name, share) = by.into_iter().fold((String::new(), 0.0), |a, b| if b.1 > a.1 { b } else { a });
-    if share < MAIN_SHARE {
+    let (name, share) = by
+        .into_iter()
+        .fold((String::new(), 0.0), |a, b| if b.1 > a.1 { b } else { a });
+    if share < MAIN_SHARE || name == LEISURE {
         Label::Mixed
     } else if name.is_empty() {
         Label::Unknown
@@ -180,10 +262,16 @@ pub struct Block {
     pub start: DateTime<Utc>,
     pub end: DateTime<Utc>,
     pub project: Option<String>,
+    /// 混合、消遣或长时间看不出项目：不算专注
     pub mixed: bool,
 }
 
 impl Block {
+    /// 算不算专注的块：有明确的项目，不是混合或消遣
+    pub fn counts(&self) -> bool {
+        !self.mixed && self.project.is_some()
+    }
+
     pub fn minutes(&self) -> f64 {
         (self.end - self.start).num_seconds() as f64 / 60.0
     }
@@ -191,7 +279,13 @@ impl Block {
 
 /// 在电脑前的区间（隔不到 JOIN_GAP 的并起来）
 fn joined_spans(computer: &Value) -> Vec<(DateTime<Utc>, DateTime<Utc>)> {
-    let mut spans: Vec<(DateTime<Utc>, DateTime<Utc>)> = computer["spans"].as_array().into_iter().flatten().filter_map(|x| Some((iso(&x[0])?, iso(&x[1])?))).filter(|(a, b)| b > a).collect();
+    let mut spans: Vec<(DateTime<Utc>, DateTime<Utc>)> = computer["spans"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|x| Some((iso(&x[0])?, iso(&x[1])?)))
+        .filter(|(a, b)| b > a)
+        .collect();
     spans.sort();
     let mut out: Vec<(DateTime<Utc>, DateTime<Utc>)> = vec![];
     for (a, b) in spans {
@@ -213,7 +307,11 @@ pub fn blocks(computer: &Value, segments: &[Value]) -> Vec<Block> {
         .filter(|(a, b, _)| b > a)
         .collect();
     let label_at = |t: DateTime<Utc>| -> Label {
-        segs.iter().filter(|(a, b, _)| *a <= t && t < *b).min_by_key(|(a, b, _)| *b - *a).map(|x| x.2.clone()).unwrap_or(Label::Unknown)
+        segs.iter()
+            .filter(|(a, b, _)| *a <= t && t < *b)
+            .min_by_key(|(a, b, _)| *b - *a)
+            .map(|x| x.2.clone())
+            .unwrap_or(Label::Unknown)
     };
     let mut out = vec![];
     for (a, b) in joined_spans(computer) {
@@ -231,28 +329,51 @@ pub fn blocks(computer: &Value, segments: &[Value]) -> Vec<Block> {
         for w in cuts.windows(2) {
             let (p, q) = (w[0], w[1]);
             match label_at(p) {
+                // 看不出项目的一小段并进当前块；超过 UNKNOWN_MAX 的（多半是摘要缺了）打断，自成不算数的一块
+                Label::Unknown if (q - p).num_seconds() as f64 > UNKNOWN_MAX => {
+                    if let Some(c) = cur.take() {
+                        out.push(c);
+                    }
+                    out.push(Block {
+                        start: p,
+                        end: q,
+                        project: None,
+                        mixed: true,
+                    });
+                }
                 Label::Unknown => match cur.as_mut() {
                     Some(c) if !c.mixed => c.end = q,
                     _ => {
                         if let Some(c) = cur.take() {
                             out.push(c);
                         }
-                        cur = Some(Block { start: p, end: q, project: None, mixed: false });
+                        cur = Some(Block {
+                            start: p,
+                            end: q,
+                            project: None,
+                            mixed: false,
+                        });
                     }
                 },
-                Label::Mixed => {
-                    match cur.as_mut() {
-                        Some(c) if c.mixed => c.end = q,
-                        _ => {
-                            if let Some(c) = cur.take() {
-                                out.push(c);
-                            }
-                            cur = Some(Block { start: p, end: q, project: None, mixed: true });
+                Label::Mixed => match cur.as_mut() {
+                    Some(c) if c.mixed => c.end = q,
+                    _ => {
+                        if let Some(c) = cur.take() {
+                            out.push(c);
                         }
+                        cur = Some(Block {
+                            start: p,
+                            end: q,
+                            project: None,
+                            mixed: true,
+                        });
                     }
-                }
+                },
                 Label::Project(name) => match cur.as_mut() {
-                    Some(c) if !c.mixed && (c.project.is_none() || c.project.as_deref() == Some(&name)) => {
+                    Some(c)
+                        if !c.mixed
+                            && (c.project.is_none() || c.project.as_deref() == Some(&name)) =>
+                    {
                         c.end = q;
                         c.project = Some(name);
                     }
@@ -260,7 +381,12 @@ pub fn blocks(computer: &Value, segments: &[Value]) -> Vec<Block> {
                         if let Some(c) = cur.take() {
                             out.push(c);
                         }
-                        cur = Some(Block { start: p, end: q, project: Some(name), mixed: false });
+                        cur = Some(Block {
+                            start: p,
+                            end: q,
+                            project: Some(name),
+                            mixed: false,
+                        });
                     }
                 },
             }
@@ -273,19 +399,45 @@ pub fn blocks(computer: &Value, segments: &[Value]) -> Vec<Block> {
 /// 算一天的指标。没有任何数据源时也返回（全是缺），由调用方决定写不写
 pub fn compute_day(inp: &DayInput) -> DayMetrics {
     let cx = Ctx::new(inp.date, inp.offset_min);
-    let mut v: BTreeMap<String, Option<f64>> = registry::day_ids().into_iter().map(|k| (k.to_string(), None)).collect();
+    let mut v: BTreeMap<String, Option<f64>> = registry::day_ids()
+        .into_iter()
+        .map(|k| (k.to_string(), None))
+        .collect();
     let mut maps: BTreeMap<String, BTreeMap<String, f64>> = BTreeMap::new();
     let set = |v: &mut BTreeMap<String, Option<f64>>, k: &str, x: Option<f64>| {
         v.insert(k.to_string(), x.filter(|x| x.is_finite()));
     };
 
-    let computer = inp.computer.as_ref().filter(|c| c["active_sec"].as_f64().is_some());
-    let segments_tagged = inp.segments.iter().any(|s| s["parts"].as_array().map(|p| !p.is_empty()).unwrap_or(false));
-    let phone = inp.phone.as_ref().filter(|p| p["total_sec"].as_f64().is_some());
+    let computer = inp
+        .computer
+        .as_ref()
+        .filter(|c| c["active_sec"].as_f64().is_some());
+    let segments_tagged = inp.segments.iter().any(|s| {
+        s["parts"]
+            .as_array()
+            .map(|p| !p.is_empty())
+            .unwrap_or(false)
+    });
+    let phone = inp
+        .phone
+        .as_ref()
+        .filter(|p| p["total_sec"].as_f64().is_some());
     let health = inp.health.as_ref();
-    let sleep = health.map(|h| &h["sleep"]).filter(|s| s["asleep_sec"].as_f64().is_some() || iso(&s["start"]).is_some());
-    let places = inp.places.as_ref().and_then(|p| p["visits"].as_array()).filter(|v| !v.is_empty());
-    let speech = inp.speech.as_ref().filter(|s| s["conversations"].as_array().map(|c| !c.is_empty()).unwrap_or(false) || s["recorded_sec"].as_f64().unwrap_or(0.0) > 0.0);
+    let sleep = health
+        .map(|h| &h["sleep"])
+        .filter(|s| s["asleep_sec"].as_f64().is_some() || iso(&s["start"]).is_some());
+    let places = inp
+        .places
+        .as_ref()
+        .and_then(|p| p["visits"].as_array())
+        .filter(|v| !v.is_empty());
+    let speech = inp.speech.as_ref().filter(|s| {
+        s["conversations"]
+            .as_array()
+            .map(|c| !c.is_empty())
+            .unwrap_or(false)
+            || s["recorded_sec"].as_f64().unwrap_or(0.0) > 0.0
+    });
     let rules = inp.rules.as_ref().filter(|r| !r.is_empty());
 
     let mut sources = BTreeMap::new();
@@ -302,41 +454,113 @@ pub fn compute_day(inp: &DayInput) -> DayMetrics {
     if let Some(c) = computer {
         let active = num(&c["active_sec"]).unwrap_or(0.0);
         set(&mut v, "time.computer_sec", Some(active));
-        let spans: Vec<(DateTime<Utc>, DateTime<Utc>)> = c["spans"].as_array().into_iter().flatten().filter_map(|x| Some((iso(&x[0])?, iso(&x[1])?))).collect();
+        let spans: Vec<(DateTime<Utc>, DateTime<Utc>)> = c["spans"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|x| Some((iso(&x[0])?, iso(&x[1])?)))
+            .collect();
         // 老的数据包没有 spans，只有 first、last（本地 HH:MM）
-        let hhmm = |k: &str| c[k].as_str().and_then(|x| chrono::NaiveTime::parse_from_str(x, "%H:%M").ok()).map(|t| (t.hour() * 60 + t.minute()) as f64);
-        set(&mut v, "rhythm.first_computer", spans.iter().map(|x| x.0).min().map(|t| cx.clock(t)).or_else(|| hhmm("first")));
-        set(&mut v, "rhythm.last_computer", spans.iter().map(|x| x.1).max().map(|t| cx.clock(t)).or_else(|| hhmm("last")));
+        let hhmm = |k: &str| {
+            c[k].as_str()
+                .and_then(|x| chrono::NaiveTime::parse_from_str(x, "%H:%M").ok())
+                .map(|t| (t.hour() * 60 + t.minute()) as f64)
+        };
+        // 一天按 5 点分界：第一次＝5 点以后最早的开始（熬到凌晨的不算这天起来），
+        // 最后一次＝这天的最后结束，次日 5 点前还接着用的算到次日（分钟数超过 1440）
+        let morning = spans
+            .iter()
+            .map(|x| x.0)
+            .filter(|t| *t >= cx.at(NIGHT_TO))
+            .min()
+            .or_else(|| spans.iter().map(|x| x.0).min());
+        let next = cx.end() + Duration::hours(NIGHT_TO as i64);
+        let last = spans
+            .iter()
+            .map(|x| x.1)
+            .chain(
+                inp.next_dawn
+                    .iter()
+                    .filter(|(a, _)| *a < next)
+                    .map(|(_, b)| (*b).min(next)),
+            )
+            .max();
+        set(
+            &mut v,
+            "rhythm.first_computer",
+            morning.map(|t| cx.clock(t)).or_else(|| hhmm("first")),
+        );
+        set(
+            &mut v,
+            "rhythm.last_computer",
+            last.map(|t| cx.clock(t)).or_else(|| hhmm("last")),
+        );
         set(&mut v, "focus.switches", num(&c["switches"]));
         set(&mut v, "focus.active_hours", Some(active / 3600.0));
-        let frag: f64 = joined_spans(c).iter().map(|(a, b)| (*b - *a).num_seconds() as f64).filter(|s| *s < FRAGMENT_SEC).sum();
-        set(&mut v, "focus.fragment_sec", Some(frag));
+        let frag: f64 = joined_spans(c)
+            .iter()
+            .map(|(a, b)| (*b - *a).num_seconds() as f64)
+            .filter(|s| *s < FRAGMENT_SEC)
+            .sum();
+        set(
+            &mut v,
+            "focus.fragment_sec",
+            (!spans.is_empty()).then_some(frag),
+        );
         if segments_tagged {
-            let tagged = inp.work.as_ref().and_then(|w| num(&w["tagged_sec"])).unwrap_or(0.0);
+            let tagged = inp
+                .work
+                .as_ref()
+                .and_then(|w| num(&w["tagged_sec"]))
+                .unwrap_or(0.0);
             set(&mut v, "time.tagged_sec", Some(tagged.min(active)));
-            let bl = blocks(c, &inp.segments);
-            let eligible: Vec<&Block> = bl.iter().filter(|b| !b.mixed).collect();
-            let deep: Vec<&&Block> = eligible.iter().filter(|b| b.minutes() >= DEEP_MIN).collect();
-            set(&mut v, "focus.deep_blocks", Some(deep.len() as f64));
-            set(&mut v, "focus.deep_min", Some(deep.iter().map(|b| b.minutes()).sum()));
-            set(&mut v, "focus.longest_block_min", Some(eligible.iter().map(|b| b.minutes()).fold(0.0, f64::max)));
-            // 深度块按小时摊开
-            let mut hours: BTreeMap<String, f64> = BTreeMap::new();
-            let mut night = 0.0;
-            for b in &deep {
-                let mut t = b.start;
-                while t < b.end {
-                    let next = (t + Duration::minutes(1)).min(b.end);
-                    let mins = (next - t).num_seconds() as f64 / 60.0;
-                    *hours.entry(format!("{:02}", cx.hour(t))).or_default() += mins;
-                    if cx.is_night(t) {
-                        night += mins;
+            // 没有 spans（老的数据包）分不出块：专注的块读数记缺
+            let bl = if spans.is_empty() {
+                None
+            } else {
+                Some(blocks(c, &inp.segments))
+            };
+            if let Some(bl) = bl {
+                let eligible: Vec<&Block> = bl.iter().filter(|b| b.counts()).collect();
+                let deep: Vec<&&Block> = eligible
+                    .iter()
+                    .filter(|b| b.minutes() >= DEEP_MIN)
+                    .collect();
+                set(&mut v, "focus.deep_blocks", Some(deep.len() as f64));
+                set(
+                    &mut v,
+                    "focus.deep_min",
+                    Some(deep.iter().map(|b| b.minutes()).sum()),
+                );
+                set(
+                    &mut v,
+                    "focus.longest_block_min",
+                    Some(eligible.iter().map(|b| b.minutes()).fold(0.0, f64::max)),
+                );
+                // 深度块按小时摊开
+                let mut hours: BTreeMap<String, f64> = BTreeMap::new();
+                let mut night = 0.0;
+                for b in &deep {
+                    let mut t = b.start;
+                    while t < b.end {
+                        let next = (t + Duration::minutes(1)).min(b.end);
+                        let mins = (next - t).num_seconds() as f64 / 60.0;
+                        *hours.entry(format!("{:02}", cx.hour(t))).or_default() += mins;
+                        if cx.is_night(t) {
+                            night += mins;
+                        }
+                        t = next;
                     }
-                    t = next;
                 }
+                set(&mut v, "focus.deep_night_min", Some(night));
+                maps.insert(
+                    "focus.deep_hours".into(),
+                    hours
+                        .into_iter()
+                        .map(|(k, x)| (k, (x * 10.0).round() / 10.0))
+                        .collect(),
+                );
             }
-            set(&mut v, "focus.deep_night_min", Some(night));
-            maps.insert("focus.deep_hours".into(), hours.into_iter().map(|(k, x)| (k, (x * 10.0).round() / 10.0)).collect());
             // 领域、项目（work 已按别名归并）
             if let Some(w) = &inp.work {
                 let mut doms = BTreeMap::new();
@@ -347,7 +571,8 @@ pub fn compute_day(inp: &DayInput) -> DayMetrics {
                     for p in d["children"].as_array().into_iter().flatten() {
                         let pn = p["name"].as_str().unwrap_or("");
                         if pn != "未归项目" && !pn.is_empty() {
-                            *projs.entry(pn.to_string()).or_insert(0.0) += num(&p["sec"]).unwrap_or(0.0);
+                            *projs.entry(pn.to_string()).or_insert(0.0) +=
+                                num(&p["sec"]).unwrap_or(0.0);
                         }
                     }
                 }
@@ -436,7 +661,11 @@ pub fn compute_day(inp: &DayInput) -> DayMetrics {
         let mut comm = 0.0;
         if let Some(c) = computer {
             for a in c["apps"].as_array().into_iter().flatten() {
-                let key = format!("{} {}", a["name"].as_str().unwrap_or(""), a["bundle_id"].as_str().unwrap_or(""));
+                let key = format!(
+                    "{} {}",
+                    a["name"].as_str().unwrap_or(""),
+                    a["bundle_id"].as_str().unwrap_or("")
+                );
                 if has_any(&key, COMM) {
                     comm += num(&a["sec"]).unwrap_or(0.0);
                 }
@@ -444,9 +673,20 @@ pub fn compute_day(inp: &DayInput) -> DayMetrics {
         }
         if let Some(p) = phone {
             let sessions = p["sessions"].as_array().cloned().unwrap_or_default();
-            let apps: Vec<Value> = if sessions.is_empty() { p["apps"].as_array().cloned().unwrap_or_default() } else { sessions.iter().flat_map(|s| s["apps"].as_array().cloned().unwrap_or_default()).collect() };
+            let apps: Vec<Value> = if sessions.is_empty() {
+                p["apps"].as_array().cloned().unwrap_or_default()
+            } else {
+                sessions
+                    .iter()
+                    .flat_map(|s| s["apps"].as_array().cloned().unwrap_or_default())
+                    .collect()
+            };
             for a in apps {
-                let key = format!("{} {}", a["name"].as_str().unwrap_or(""), a["bundle_id"].as_str().unwrap_or(""));
+                let key = format!(
+                    "{} {}",
+                    a["name"].as_str().unwrap_or(""),
+                    a["bundle_id"].as_str().unwrap_or("")
+                );
                 if has_any(&key, COMM) {
                     comm += num(&a["sec"]).unwrap_or(0.0);
                 }
@@ -455,18 +695,70 @@ pub fn compute_day(inp: &DayInput) -> DayMetrics {
         set(&mut v, "social.comm_app_sec", Some(comm.round()));
     }
 
+    // ---------- 最后一次用设备（电脑或手机） ----------
+    // 手机只算正经用了的会话（不到 1 分钟的拿起，比如半夜看一眼时间，不算没睡）；
+    // 当天 5 点以前的会话归前一天，次日 5 点前的归这天（分钟数超过 1440）
+    {
+        let next = cx.end() + Duration::hours(NIGHT_TO as i64);
+        let real = |s: &&Value| s["kind"] != "brief" && num(&s["sec"]).unwrap_or(0.0) >= BRIEF_SEC;
+        let phone_last = phone
+            .and_then(|p| p["sessions"].as_array())
+            .into_iter()
+            .flatten()
+            .filter(real)
+            .filter_map(|s| Some((iso(&s["start"])?, iso(&s["end"])?)))
+            .filter(|(a, _)| *a >= cx.at(NIGHT_TO))
+            .chain(
+                inp.next_dawn_phone
+                    .iter()
+                    .filter(real)
+                    .filter_map(|s| Some((iso(&s["start"])?, iso(&s["end"])?)))
+                    .filter(|(a, _)| *a < next),
+            )
+            .map(|(_, b)| cx.clock(b.min(next)))
+            .fold(None, |m: Option<f64>, x| Some(m.map_or(x, |m| m.max(x))));
+        let comp_last = v.get("rhythm.last_computer").copied().flatten();
+        let last = match (comp_last, phone_last) {
+            (Some(a), Some(b)) => Some(a.max(b)),
+            (a, b) => a.or(b),
+        };
+        set(&mut v, "rhythm.last_use", last);
+        set(
+            &mut v,
+            "rhythm.past_midnight",
+            last.map(|x| if x > 1440.0 { 1.0 } else { 0.0 }),
+        );
+    }
+
     // ---------- 身体、节律（健康） ----------
     if let Some(h) = health {
         if let Some(s) = sleep {
             set(&mut v, "body.sleep_sec", num(&s["asleep_sec"]));
-            set(&mut v, "rhythm.sleep_onset", iso(&s["start"]).map(|t| cx.clock(t)));
+            set(
+                &mut v,
+                "rhythm.sleep_onset",
+                iso(&s["start"]).map(|t| cx.clock(t)),
+            );
             set(&mut v, "rhythm.wake", iso(&s["end"]).map(|t| cx.clock(t)));
         }
         set(&mut v, "body.steps", num(&h["activity"]["steps"]));
-        set(&mut v, "body.exercise_min", num(&h["activity"]["exercise_min"]));
+        set(
+            &mut v,
+            "body.exercise_min",
+            num(&h["activity"]["exercise_min"]),
+        );
         set(&mut v, "body.resting_hr", num(&h["heart"]["resting"]));
-        let moods: Vec<f64> = h["moods"].as_array().into_iter().flatten().filter_map(|m| num(&m["valence"])).collect();
-        set(&mut v, "body.mood", (!moods.is_empty()).then(|| moods.iter().sum::<f64>() / moods.len() as f64));
+        let moods: Vec<f64> = h["moods"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|m| num(&m["valence"]))
+            .collect();
+        set(
+            &mut v,
+            "body.mood",
+            (!moods.is_empty()).then(|| moods.iter().sum::<f64>() / moods.len() as f64),
+        );
     }
 
     // ---------- 规矩 ----------
@@ -474,8 +766,18 @@ pub fn compute_day(inp: &DayInput) -> DayMetrics {
         let judged: Vec<&RuleResult> = rs.iter().filter(|r| r.ok.is_some()).collect();
         if !judged.is_empty() {
             set(&mut v, "rules.judged", Some(judged.len() as f64));
-            set(&mut v, "rules.kept", Some(judged.iter().filter(|r| r.ok == Some(true)).count() as f64));
-            maps.insert("rules.by_rule".into(), judged.iter().map(|r| (r.text.clone(), if r.ok == Some(true) { 1.0 } else { 0.0 })).collect());
+            set(
+                &mut v,
+                "rules.kept",
+                Some(judged.iter().filter(|r| r.ok == Some(true)).count() as f64),
+            );
+            maps.insert(
+                "rules.by_rule".into(),
+                judged
+                    .iter()
+                    .map(|r| (r.text.clone(), if r.ok == Some(true) { 1.0 } else { 0.0 }))
+                    .collect(),
+            );
         }
     }
 
@@ -504,7 +806,10 @@ pub fn compute_day(inp: &DayInput) -> DayMetrics {
             set(&mut v, "place.work_sec", Some(work.round()));
             set(&mut v, "place.out_sec", Some(out.round()));
             set(&mut v, "place.total_sec", Some((home + work + out).round()));
-            maps.insert("place.keys".into(), keys.into_iter().map(|(k, s)| (k, s.round())).collect());
+            maps.insert(
+                "place.keys".into(),
+                keys.into_iter().map(|(k, s)| (k, s.round())).collect(),
+            );
         }
     }
 
@@ -512,9 +817,25 @@ pub fn compute_day(inp: &DayInput) -> DayMetrics {
     if let Some(s) = speech {
         set(&mut v, "social.talk_sec", num(&s["talk_sec"]));
         set(&mut v, "social.self_talk_sec", num(&s["self_sec"]));
-        let people = s["speakers_sec"].as_object().map(|m| m.keys().filter(|k| *k != "未辨" && Some(k.as_str()) != s["self"].as_str()).count()).unwrap_or(0);
+        let people = s["speakers_sec"]
+            .as_object()
+            .map(|m| {
+                // 转写的「他人N」是按段分的，同一个人会拆成好几个；只数当天说了 5 分钟以上的
+                m.iter()
+                    .filter(|(k, x)| {
+                        *k != "未辨"
+                            && Some(k.as_str()) != s["self"].as_str()
+                            && x.as_f64().unwrap_or(0.0) >= PERSON_MIN_SEC
+                    })
+                    .count()
+            })
+            .unwrap_or(0);
         set(&mut v, "social.people", Some(people as f64));
-        set(&mut v, "social.conversations", Some(s["conversations"].as_array().map(|c| c.len()).unwrap_or(0) as f64));
+        set(
+            &mut v,
+            "social.conversations",
+            Some(s["conversations"].as_array().map(|c| c.len()).unwrap_or(0) as f64),
+        );
     }
 
     let material = json!({
@@ -526,7 +847,16 @@ pub fn compute_day(inp: &DayInput) -> DayMetrics {
             x.into_iter().take(5).map(|(k, _)| k.clone()).collect::<Vec<_>>()
         }).unwrap_or_default(),
     });
-    DayMetrics { v: crate::VERSION, date: inp.date.format("%Y-%m-%d").to_string(), offset_min: inp.offset_min, sources, values: v, maps, material, baseline: BTreeMap::new() }
+    DayMetrics {
+        v: crate::VERSION,
+        date: inp.date.format("%Y-%m-%d").to_string(),
+        offset_min: inp.offset_min,
+        sources,
+        values: v,
+        maps,
+        material,
+        baseline: BTreeMap::new(),
+    }
 }
 
 /// 地点的名字：起过名的用名字，没起名的用约 200 米的格子（经纬度按 0.002 度取整）
@@ -548,7 +878,8 @@ pub(crate) mod tests {
     /// 测试用：东八区某天 h:m 的 ISO（UTC）
     pub fn t(date: &str, h: i64, m: i64) -> String {
         let d = NaiveDate::parse_from_str(date, "%Y-%m-%d").unwrap();
-        let s = Utc.from_utc_datetime(&d.and_hms_opt(0, 0, 0).unwrap()) - Duration::hours(8) + Duration::minutes(h * 60 + m);
+        let s = Utc.from_utc_datetime(&d.and_hms_opt(0, 0, 0).unwrap()) - Duration::hours(8)
+            + Duration::minutes(h * 60 + m);
         s.format("%Y-%m-%dT%H:%M:%SZ").to_string()
     }
 
@@ -560,7 +891,12 @@ pub(crate) mod tests {
     pub fn sample(date: &str) -> DayInput {
         let d = NaiveDate::parse_from_str(date, "%Y-%m-%d").unwrap();
         // 09:00–10:10 一段（虚构项目「示例应用」），10:12–10:30 接着（隔 2 分钟算连着），20:00–21:30 一段写小说，23:00–23:10 碎片
-        let spans = json!([[t(date, 9, 0), t(date, 10, 10)], [t(date, 10, 12), t(date, 10, 30)], [t(date, 20, 0), t(date, 21, 30)], [t(date, 23, 0), t(date, 23, 10)]]);
+        let spans = json!([
+            [t(date, 9, 0), t(date, 10, 10)],
+            [t(date, 10, 12), t(date, 10, 30)],
+            [t(date, 20, 0), t(date, 21, 30)],
+            [t(date, 23, 0), t(date, 23, 10)]
+        ]);
         let mut segs = vec![];
         for k in 0..9 {
             segs.push(seg(date, 9, k * 10, 10, "示例应用", 0.9));
@@ -571,17 +907,23 @@ pub(crate) mod tests {
         DayInput {
             date: d,
             offset_min: 480,
-            computer: Some(json!({"active_sec": 3.0 * 3600.0, "switches": 60, "spans": spans,
-                "apps": [{"name": "飞书", "bundle_id": "com.electron.lark", "sec": 600}, {"name": "编辑器", "bundle_id": "com.example.editor", "sec": 9000}]})),
+            computer: Some(
+                json!({"active_sec": 3.0 * 3600.0, "switches": 60, "spans": spans,
+                "apps": [{"name": "飞书", "bundle_id": "com.electron.lark", "sec": 600}, {"name": "编辑器", "bundle_id": "com.example.editor", "sec": 9000}]}),
+            ),
             segments: segs,
-            work: Some(json!({"tagged_sec": 9000, "domains": [{"name": "工作", "sec": 5000, "children": [{"name": "示例应用", "sec": 5000}]}, {"name": "成长", "sec": 4000, "children": [{"name": "写小说", "sec": 3500}, {"name": "未归项目", "sec": 500}]}]})),
+            work: Some(
+                json!({"tagged_sec": 9000, "domains": [{"name": "工作", "sec": 5000, "children": [{"name": "示例应用", "sec": 5000}]}, {"name": "成长", "sec": 4000, "children": [{"name": "写小说", "sec": 3500}, {"name": "未归项目", "sec": 500}]}]}),
+            ),
             phone: Some(json!({"total_sec": 7200, "pickups": 40, "sessions": [
                 {"start": t(date, 8, 0), "end": t(date, 8, 30), "sec": 1800, "kind": "session", "count": 1, "apps": [{"bundle_id": "com.ss.iphone.ugc.Aweme", "name": "短视频", "sec": 1800}]},
                 {"start": t(date, 12, 0), "end": t(date, 12, 20), "sec": 30, "kind": "brief", "count": 3, "apps": [{"bundle_id": "com.tencent.xin", "name": "微信", "sec": 30}]},
                 {"start": t(date, 22, 0), "end": t(date, 22, 40), "sec": 2400, "kind": "session", "count": 1, "apps": [{"bundle_id": "com.example.reader", "name": "阅读器", "sec": 2400}]},
                 {"start": t(date, 1, 0), "end": t(date, 1, 1), "sec": 20, "kind": "session", "count": 1, "apps": [{"bundle_id": "com.tencent.xin", "name": "微信", "sec": 20}]}
             ]})),
-            health: Some(json!({"sleep": {"start": t(date, -1, 0), "end": t(date, 7, 0), "asleep_sec": 7.5 * 3600.0}, "activity": {"steps": 6000, "exercise_min": 20}, "heart": {"resting": 60}, "moods": [{"valence": 0.5}, {"valence": 0.1}]})),
+            health: Some(
+                json!({"sleep": {"start": t(date, -1, 0), "end": t(date, 7, 0), "asleep_sec": 7.5 * 3600.0}, "activity": {"steps": 6000, "exercise_min": 20}, "heart": {"resting": 60}, "moods": [{"valence": 0.5}, {"valence": 0.1}]}),
+            ),
             places: Some(json!({"visits": [
                 {"start": t(date, -10, 0), "end": t(date, 8, 30), "label": "家", "type": "home", "lat": 30.0, "lon": 120.0},
                 {"start": t(date, 9, 0), "end": t(date, 18, 0), "label": "公司", "type": "work", "lat": 30.1, "lon": 120.1},
@@ -589,9 +931,24 @@ pub(crate) mod tests {
                 {"start": t(date, 20, 0), "end": null, "label": "家", "type": "home", "lat": 30.0, "lon": 120.0}
             ]})),
             speech: None,
-            rules: Some(vec![RuleResult { text: "21:00 以后不用电脑".into(), ok: Some(false) }, RuleResult { text: "手机每天不超过 3 小时".into(), ok: Some(true) }, RuleResult { text: "看不懂的规矩".into(), ok: None }]),
+            rules: Some(vec![
+                RuleResult {
+                    text: "21:00 以后不用电脑".into(),
+                    ok: Some(false),
+                },
+                RuleResult {
+                    text: "手机每天不超过 3 小时".into(),
+                    ok: Some(true),
+                },
+                RuleResult {
+                    text: "看不懂的规矩".into(),
+                    ok: None,
+                },
+            ]),
             line: Some("示例的一句话".into()),
             hour_titles: vec!["09:00 写示例应用".into()],
+            next_dawn: vec![],
+            next_dawn_phone: vec![],
         }
     }
 
@@ -602,6 +959,9 @@ pub(crate) mod tests {
         assert_eq!(g("time.computer_sec"), Some(10800.0));
         assert_eq!(g("rhythm.first_computer"), Some(540.0));
         assert_eq!(g("rhythm.last_computer"), Some(23.0 * 60.0 + 10.0));
+        // 手机 1:00 那次不到 1 分钟、又在 5 点前：不算；最后一次用设备＝电脑的 23:10
+        assert_eq!(g("rhythm.last_use"), Some(23.0 * 60.0 + 10.0));
+        assert_eq!(g("rhythm.past_midnight"), Some(0.0));
         // 09:00–10:30 连成一块（中间隔 2 分钟），项目一样 → 90 分钟深度块；20:00–21:30 写小说 90 分钟；23:00 的碎片 10 分钟没有摘要
         assert_eq!(g("focus.deep_blocks"), Some(2.0));
         assert_eq!(g("focus.deep_min"), Some(180.0));
@@ -633,7 +993,11 @@ pub(crate) mod tests {
 
     #[test]
     fn missing_sources_are_null_not_zero() {
-        let inp = DayInput { date: NaiveDate::from_ymd_opt(2026, 3, 2).unwrap(), offset_min: 480, ..Default::default() };
+        let inp = DayInput {
+            date: NaiveDate::from_ymd_opt(2026, 3, 2).unwrap(),
+            offset_min: 480,
+            ..Default::default()
+        };
         let m = compute_day(&inp);
         assert!(!m.any());
         assert!(m.values.values().all(|x| x.is_none()));
@@ -653,8 +1017,18 @@ pub(crate) mod tests {
             segs.push(seg(date, 9, k * 10, 10, "乙", 1.0));
         }
         let b = blocks(&computer, &segs);
-        let mins: Vec<(Option<String>, bool, f64)> = b.iter().map(|x| (x.project.clone(), x.mixed, x.minutes())).collect();
-        assert_eq!(mins, vec![(Some("甲".into()), false, 40.0), (None, true, 10.0), (Some("乙".into()), false, 70.0)]);
+        let mins: Vec<(Option<String>, bool, f64)> = b
+            .iter()
+            .map(|x| (x.project.clone(), x.mixed, x.minutes()))
+            .collect();
+        assert_eq!(
+            mins,
+            vec![
+                (Some("甲".into()), false, 40.0),
+                (None, true, 10.0),
+                (Some("乙".into()), false, 70.0)
+            ]
+        );
     }
 
     #[test]
@@ -662,9 +1036,55 @@ pub(crate) mod tests {
         // 小时摘要说是「甲」，其中 10:20–10:30 有一份 10 分钟摘要说是「乙」：以细的为准
         let date = "2026-03-04";
         let computer = json!({"active_sec": 3600, "spans": [[t(date, 10, 0), t(date, 11, 0)]]});
-        let segs = vec![seg(date, 10, 0, 60, "甲", 1.0), seg(date, 10, 20, 10, "乙", 1.0)];
+        let segs = vec![
+            seg(date, 10, 0, 60, "甲", 1.0),
+            seg(date, 10, 20, 10, "乙", 1.0),
+        ];
         let b = blocks(&computer, &segs);
         assert_eq!(b.len(), 3);
         assert_eq!(b[1].project.as_deref(), Some("乙"));
+    }
+
+    #[test]
+    fn leisure_is_not_deep_and_late_night_counts_to_the_day() {
+        let date = "2026-03-05";
+        let mut inp = sample(date);
+        // 20:00–21:30 改成打游戏
+        for sg in inp.segments.iter_mut().skip(9) {
+            sg["parts"] =
+                json!([{"activity": "游戏", "domain": "休闲", "project": "某游戏", "share": 1.0}]);
+        }
+        // 次日 0:00–1:30 还在电脑前
+        inp.next_dawn = vec![(
+            iso(&json!(t(date, 24, 0))).unwrap(),
+            iso(&json!(t(date, 25, 30))).unwrap(),
+        )];
+        // 次日 2:00–2:20 还在刷手机，2:30 看了一眼时间
+        inp.next_dawn_phone = vec![
+            json!({"start": t(date, 26, 0), "end": t(date, 26, 20), "sec": 1200, "kind": "session"}),
+            json!({"start": t(date, 26, 30), "end": t(date, 26, 30), "sec": 10, "kind": "brief"}),
+        ];
+        let m = compute_day(&inp);
+        assert_eq!(m.get("rhythm.last_use"), Some(26.0 * 60.0 + 20.0));
+        assert_eq!(m.get("rhythm.past_midnight"), Some(1.0));
+        assert_eq!(m.get("focus.deep_blocks"), Some(1.0));
+        assert_eq!(m.get("focus.deep_night_min"), Some(0.0));
+        assert_eq!(m.get("rhythm.last_computer"), Some(25.0 * 60.0 + 30.0));
+        assert_eq!(m.get("rhythm.first_computer"), Some(540.0));
+    }
+
+    #[test]
+    fn long_unknown_stretch_breaks_and_does_not_count() {
+        let date = "2026-03-06";
+        // 08:00–12:00 一直在电脑前，只有 11:00–12:00 有摘要（项目「甲」）
+        let computer =
+            json!({"active_sec": 4.0 * 3600.0, "spans": [[t(date, 8, 0), t(date, 12, 0)]]});
+        let b = blocks(&computer, &[seg(date, 11, 0, 60, "甲", 1.0)]);
+        let counted: Vec<f64> = b
+            .iter()
+            .filter(|x| x.counts())
+            .map(|x| x.minutes())
+            .collect();
+        assert_eq!(counted, vec![60.0]);
     }
 }

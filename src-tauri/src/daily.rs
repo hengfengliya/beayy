@@ -1132,6 +1132,11 @@ fn catch_up(today: NaiveDate) -> usize {
         let _ = generate_month(prev);
         n += 1;
     }
+    // 总结都补完了，再看画像（周、月、年）
+    #[cfg(not(beayy_mobile))]
+    if n == 0 {
+        n += crate::profile::catch_up(today);
+    }
     n
 }
 

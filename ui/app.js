@@ -4275,7 +4275,7 @@ function syncServerDialog(after) {
 }
 
 /** 模型用量：最近 30 天每天的 token（输入＋输出），按用途分。官方模型的本月额度写在设置「AI」的模型那一行 */
-const USE_KINDS = { money: tr("钱"), segment: tr("10 分钟摘要"), hourly: tr("小时摘要"), daily: tr("日总结"), weekly: tr("周总结"), monthly: tr("月总结"), tag: tr("补标签"), alias: tr("项目归并"), other: tr("其他") };
+const USE_KINDS = { money: tr("钱"), segment: tr("10 分钟摘要"), hourly: tr("小时摘要"), daily: tr("日总结"), weekly: tr("周总结"), monthly: tr("月总结"), tag: tr("补标签"), alias: tr("项目归并"), portrait: tr("画像"), other: tr("其他") };
 async function usageDialog() {
   let u;
   try { u = await call("llm_usage"); } catch (x) { return alert(String(x)); }

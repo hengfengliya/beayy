@@ -147,6 +147,7 @@ dependencies = [
  "beayy-games",
  "beayy-install",
  "beayy-phone",
+ "beayy-profile",
  "beayy-remote",
  "beayy-summary",
  "beayy-sync",
@@ -242,6 +243,7 @@ name = "beayy-profile"
 version = "0.2.65"
 dependencies = [
  "chrono",
+ "regex",
  "serde",
  "serde_json",
 ]

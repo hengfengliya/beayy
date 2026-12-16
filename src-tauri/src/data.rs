@@ -165,6 +165,12 @@ fn day_bounds(date: NaiveDate) -> (DateTime<Local>, DateTime<Local>) {
     (s, s + Duration::days(1))
 }
 
+/// 某天的手机汇总（get_day 的 phone 一段），画像算「次日凌晨还在用」时取用
+#[cfg_attr(beayy_mobile, allow(dead_code))]
+pub(crate) fn phone_of(date: NaiveDate) -> Option<Value> {
+    phone_day(phone_events().as_slice(), date, &app_names())
+}
+
 fn phone_day(ev: &[PhoneEv], date: NaiveDate, names: &HashMap<String, String>) -> Option<Value> {
     if ev.is_empty() {
         return None;
@@ -1351,7 +1357,7 @@ pub(crate) fn get_day_opt(date: String, online: bool) -> Value {
         // 手机记录从哪来：有安卓设备就是安卓自己传的（页面不提「等苹果传来」）
         "phone_kind": if fs::read_dir(default_root().join("devices")).map(|r| r.filter_map(|e| e.ok()).any(|e| e.file_name().to_string_lossy().starts_with("android-"))).unwrap_or(false) { "android" } else { "iphone" },
         "speech": speech_day(nd),
-        "places": places_day_opt(nd, online),
+        "places": if online { places_day(nd) } else { places_day_opt(nd, false) },
         "health": crate::health::health_day(nd),
     })
 }
@@ -1471,6 +1477,14 @@ pub fn save_rules(rules: Value) -> Result<(), String> {
 }
 
 
+/// 收支没设过开关：导入过账单的算开（老用户不丢页面），否则关；手机核心没有账单，一律关
+fn money_default() -> bool {
+    #[cfg(not(beayy_mobile))]
+    return crate::bills::store_path().exists();
+    #[cfg(beayy_mobile)]
+    return false;
+}
+
 /// settings.json 的键沿用 Python 摘要脚本的叫法（summary_model、daily_model、blacklist），对网页换成 COMMANDS.md 的叫法
 #[cfg_attr(not(beayy_mobile), tauri::command(async))]
 pub fn get_settings() -> Value {
@@ -1518,7 +1532,7 @@ pub fn get_settings() -> Value {
         "games_lol": s.get("games_lol").and_then(Value::as_bool).unwrap_or(true),
         "games_steam": s.get("games_steam").and_then(Value::as_bool).unwrap_or(true),
         // 设置 → 功能：收支（侧栏出收支页，导入账单），默认关；0.3 以前就有，没设过的、已经导入过账单的算开
-        "money": s.get("money").and_then(Value::as_bool).unwrap_or_else(|| crate::bills::store_path().exists()),
+        "money": s.get("money").and_then(Value::as_bool).unwrap_or_else(money_default),
         // 设置 → 通用 → 关于：新版本下好了弹窗提醒，默认开；关了只在头像上挂点
         "update_prompt": s.get("update_prompt").and_then(Value::as_bool).unwrap_or(true),
         // 棒喝的力度：off／low／medium／high／max／ultra，日总结、周总结多写一段狠话，默认 off（0.2.46 存的 true 算 medium）
