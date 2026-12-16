@@ -41,6 +41,17 @@ pub fn start(log: Arc<EventLog>) {
         return;
     }
     std::thread::spawn(move || loop {
+        // 手机的「我」页：同步前把每期的整份更新一下（一小时最多一次）
+        #[cfg(not(beayy_mobile))]
+        {
+            static LAST: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+            let mut l = LAST.lock().unwrap();
+            if l.map(|t| t.elapsed() > Duration::from_secs(3600)).unwrap_or(true) {
+                *l = Some(std::time::Instant::now());
+                drop(l);
+                crate::profile::write_me_bundles();
+            }
+        }
         run(Some(&log));
         pull_profile();
         sync_settings();

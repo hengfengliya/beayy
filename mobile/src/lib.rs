@@ -188,6 +188,11 @@ fn dispatch(cmd: &str, a: &Map<String, Value>) -> Result<Value, String> {
         "place_stats" => ok(data::place_stats(arg(a, "days")?)),
         "edit_place_label" => ok(data::edit_place_label(arg(a, "index")?, arg(a, "label")?, arg(a, "kind")?, arg(a, "r")?, arg(a, "address")?)?),
         "get_profile" => ok(data::get_profile()),
+        // 「我」页：电脑算好同步来的（手机不算画像）
+        "get_me" => ok(data::synced_me(
+            a.get("key").and_then(Value::as_str).filter(|k| !k.is_empty()).map(String::from),
+            a.get("kind").and_then(Value::as_str).map(String::from),
+        )),
         "save_profile" => ok(wait(data::save_profile(arg(a, "name")?, arg(a, "avatar")?))?),
         "list_projects" => ok(data::list_projects()),
         "merge_project" => ok(data::merge_project(arg(a, "from")?, arg(a, "into")?)?),

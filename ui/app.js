@@ -1775,8 +1775,8 @@ async function renderSummary(arg, arg2) {
   const d = await call("get_day", { date });
   const idx = S.days[i];
   const pack = (d && d.pack) || {}, ph = (d && d.phone) || null;
-  // 还没有数据包（通常是今天）：电脑读数用自采事件实时算的
-  const c = pack.computer && pack.computer.active_sec != null && !pack.partial ? pack.computer : (d && d.live) || pack.computer || {};
+  // 电脑读数：自采记录优先（和日总结、画像同一口径），自采以前的日子才用数据包
+  const c = (d && d.live) || pack.computer || {};
   const pp = pack.phone || {};
   // 熬夜＝这一晚：当天 21:00 以后＋次日 0–5 点（规格/日总结.md：凌晨 0–5 点属于前一晚），电脑和手机分别算再相加
   const nd = addDays(date, 1);
@@ -2903,9 +2903,13 @@ function traitRow(o) {
   return `<button class="me-row trait" data-obs="${esc(o.id)}"><span class="tx">${esc(o.text)}<span class="months" aria-label="${esc(tr("连续 {n} 期", { n }))}">${dots}</span></span><span class="since">${esc(since)}</span></button>`;
 }
 
+/** 手机上看的是电脑同步来的整份：问卷、纠正、生成都只在电脑上做 */
+const meReadOnly = () => !!(ME.data && ME.data.synced);
+
 /** 你以为的你和记录里的你 */
 function meBigFive(bf) {
   if (!bf) return "";
+  if (!bf.self && meReadOnly()) return emptyInline(tr("在电脑版上做 20 道题以后，这里会把你对自己的看法和记录里的倾向并排放"));
   if (!bf.self) {
     return `<div class="bf-cta"><p>${tr("20 道题，3 分钟。做完以后，把你对自己的看法和记录里的倾向并排放。")}</p><button class="mx-btn mx-btn--secondary" id="quiz">${tr("做 20 道题")}</button></div>`;
   }
@@ -2914,7 +2918,7 @@ function meBigFive(bf) {
     return `<div class="bf-row${c.agree === false ? " diff" : ""}"><span class="n">${esc(tr(c.name))}</span><span>${c.self_level ? LEVEL[c.self_level] : "—"}</span><span>${c.record_lean ? LEVEL[c.record_lean] : tr("看不出")}</span><span class="m">${mark}</span></div>`;
   }).join("");
   return `<div class="bf"><div class="bf-row head"><span></span><span>${tr("你以为")}</span><span>${tr("记录里")}</span><span></span></div>${rows}</div>
-    <p class="bf-foot note">${tr("记录这边只是倾向，看得出的才写。")}<button class="mx-btn mx-btn--text mx-btn--sm" id="quiz">${tr("重做问卷")}</button></p>`;
+    <p class="bf-foot note">${tr("记录这边只是倾向，看得出的才写。")}${meReadOnly() ? "" : `<button class="mx-btn mx-btn--text mx-btn--sm" id="quiz">${tr("重做问卷")}</button>`}</p>`;
 }
 
 /** 期数切换：周月年＋前后翻 */
@@ -2944,11 +2948,11 @@ function meEmpty(d) {
   }
   if (!(d.periods || []).length) {
     return `<div class="me-empty">${illus("notebook")}<h2>${tr("第一份画像在后台生成")}</h2>${recording}<p class="me-empty-sub">${tr("通常几分钟内出来。等不及可以现在生成。")}</p>
-      <button class="mx-btn mx-btn--primary" id="me-gen" data-key="${isoWeekKey(addDays(localDay(), -1))}">${tr("现在生成")}</button><div class="mx-field-error" id="me-gen-err" hidden></div></div>`;
+      ${meReadOnly() ? "" : `<button class="mx-btn mx-btn--primary" id="me-gen" data-key="${isoWeekKey(addDays(localDay(), -1))}">${tr("现在生成")}</button><div class="mx-field-error" id="me-gen-err" hidden></div>`}</div>`;
   }
   if (d.key && !d.portrait) {
     return `<div class="me-empty">${illus("notebook")}<h2>${tr("这一期还没有画像")}</h2><p class="me-empty-sub">${esc(ME_WHEN[ME.kind])}</p>
-      <button class="mx-btn mx-btn--secondary" id="me-gen" data-key="${esc(d.key)}">${tr("现在生成")}</button><div class="mx-field-error" id="me-gen-err" hidden></div></div>`;
+      ${meReadOnly() ? "" : `<button class="mx-btn mx-btn--secondary" id="me-gen" data-key="${esc(d.key)}">${tr("现在生成")}</button><div class="mx-field-error" id="me-gen-err" hidden></div>`}</div>`;
   }
   return `<div class="me-empty">${illus("notebook")}<h2>${esc(ME_NONE[ME.kind])}</h2><p class="me-empty-sub">${esc(ME_WHEN[ME.kind])}</p></div>`;
 }
@@ -2957,11 +2961,15 @@ async function renderPortrait(arg) {
   const tk = RT.seq;
   if (["week", "month", "year"].includes(arg)) { ME.kind = arg; arg = null; }
   let d;
-  try { d = await call("get_me", arg ? { key: arg } : { kind: ME.kind }); }
+  try {
+    d = await call("get_me", arg ? { key: arg } : { kind: ME.kind });
+    // 手机上还没同步来电脑算好的画像
+    if (d && d.synced === false) throw new Error("not synced");
+  }
   catch (e) {
     if (stale(tk)) return;
     // 手机版不出画像（画像在电脑上生成）
-    if (S.status && S.status.mobile) { $app.innerHTML = header(tr("我")) + meTabs("portrait") + emptyBlock("day", tr("画像在电脑版上生成和查看")); return; }
+    if (S.status && S.status.mobile) { $app.innerHTML = header(tr("我")) + meTabs("portrait") + emptyBlock("day", tr("画像在电脑版上生成，同步后在这里看")); return; }
     throw e;
   }
   if (stale(tk)) return;
@@ -3130,7 +3138,7 @@ function openDrawer(html, from, fb) {
   root.className = "me-drawer-root";
   root.innerHTML = `<div class="me-scrim" data-dr="close"></div><aside class="me-drawer" role="dialog" aria-modal="true" aria-labelledby="dr-h">
     <button class="mx-iconbtn me-dr-x" data-dr="close" aria-label="${tr("关闭")}">${ICON.close}</button>${html}
-    <div class="foot"><label class="hint" for="dr-note">${tr("说得对吗？")}</label>
+    <div class="foot"${meReadOnly() ? ' style="display:none"' : ""}><label class="hint" for="dr-note">${tr("说得对吗？")}</label>
       <textarea class="mx-input" id="dr-note" rows="2" placeholder="${tr("补一句（可以不写）")}">${esc((fb && fb.note) || "")}</textarea>
       <div class="btns">${[["wrong", tr("不对")], ["partial", tr("不完全对")], ["right", tr("对")]].map(([k, v]) => `<button class="mx-btn mx-btn--${k === "right" ? "primary" : "secondary"} mx-btn--sm" data-verdict="${k}" aria-pressed="${!!(fb && fb.verdict === k)}">${v}</button>`).join("")}</div>
       <p class="saved note" role="status"></p></div></aside>`;
@@ -3146,7 +3154,8 @@ function openDrawer(html, from, fb) {
       if (e.shiftKey && i <= 0) { e.preventDefault(); fs[fs.length - 1].focus(); } else if (!e.shiftKey && i === fs.length - 1) { e.preventDefault(); fs[0].focus(); }
     }
   });
-  root.querySelector(".me-dr-x").focus();
+  // 触屏上不画焦点框（focusVisible 只给键盘用的）
+  root.querySelector(".me-dr-x").focus({ focusVisible: !matchMedia("(pointer: coarse)").matches });
   return root;
 }
 function bindVerdict(root, key, id, apply) {
@@ -4278,6 +4287,8 @@ function aiBody(cf, st) {
   const login = official && SS.llm && SS.llm.error ? smallBtn("ac-login", tr("登录")) : "";
   const seg = (id, list, cur) => `<div class="mx-seg" role="tablist" id="${id}">${list.map(([k, v]) => `<button role="tab" aria-selected="${k === cur}" class="${k === cur ? "is-on" : ""}" data-v="${k}">${v}</button>`).join("")}</div>`;
   return section(tr("总结"), setRow(tr("模型"), model, `<span class="btns">${mobile ? "" : `<button class="mx-btn mx-btn--text mx-btn--sm" id="c-usage">${tr("用量")}</button>`}${login}${smallBtn("c-model", tr("更改"))}</span>`)
+      // 官方模型：画像单独记账，不占上面那份额度（新服务端才有这一项）
+      + (official && SS.llm && SS.llm.portrait && !SS.llm.error ? setRow(tr("画像"), [tr("不占模型额度"), officialDesc(SS.llm.portrait, tokText)].filter(Boolean).join(" · "), "") : "")
       + setRow(tr("语言"), "", seg("sum-lang", SUM_LANGS, cf.summary_language || ""))
       + setRow(tr("棒喝"), tr("日总结、周总结多一段狠话，low 不带脏字"), seg("roast", ROASTS, cf.roast || "off"))
       + (mobile ? "" : setRow(tr("摘要关注点"), tuneDesc("focus"), smallBtn("c-focus", tr("更改"))) + setRow(tr("总结写法"), tuneDesc("style"), smallBtn("c-style", tr("更改")))))

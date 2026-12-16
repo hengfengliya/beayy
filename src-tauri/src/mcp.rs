@@ -16,7 +16,11 @@ fn tools() -> Value {
         {"name": "search", "description": "在 10 分钟摘要里搜关键词（标题、描述、经过、涉及的线索），返回命中的时段和内容。适合回答「上周什么时候做过 X」「X 推进到哪了」。",
          "inputSchema": {"type": "object", "properties": {"query": {"type": "string"}, "days": {"type": "integer", "description": "往前搜几天，默认 30"}, "limit": {"type": "integer", "description": "最多返回几条，默认 20"}}, "required": ["query"]}},
         {"name": "get_rules_and_projects", "description": "用户自己定的规矩，以及出现过的项目（所属领域、累计时长）。",
-         "inputSchema": {"type": "object", "properties": {}}}
+         "inputSchema": {"type": "object", "properties": {}}},
+        {"name": "get_portrait", "description": "用户某一期的画像（程序算指标、模型写、自审过）：一句话画像、16 型（型码、型名，判不了的轴是 _）、观察（特质、变化、话题，每条带置信度和连续出现几期）、大五人格倾向（行为推断，有问卷时带自评对照），以及有哪些期可以看。观察默认不带证据，要核对时传 evidence=true。",
+         "inputSchema": {"type": "object", "properties": {
+            "key": {"type": "string", "description": "哪一期：YYYY-MM（月）、YYYY-Www（周）或 YYYY（年）；不填是最新一期"},
+            "evidence": {"type": "boolean", "description": "观察带上证据（哪天、哪个数据源、哪个指标、值），默认 false"}}}}
     ])
 }
 
@@ -78,6 +82,37 @@ fn call(name: &str, args: &Value) -> Result<Value, String> {
             }
             Ok(text(if hits.is_empty() { format!("最近 {days} 天的摘要里没有「{q}」") } else { serde_json::to_string_pretty(&hits).unwrap() }))
         }
+        "get_portrait" => {
+            let key = args["key"].as_str().filter(|k| !k.is_empty()).map(String::from);
+            let p = crate::profile::get_portrait(key, None)?;
+            let ev = args["evidence"].as_bool().unwrap_or(false);
+            let obs: Vec<Value> = p["observations"].as_array().cloned().unwrap_or_default().into_iter().map(|o| {
+                let mut x = json!({"dim": o["dim"], "kind": o["kind"], "text": o["text"], "confidence": o["confidence"], "streak": o["streak"], "stable": o["stable"]});
+                if ev {
+                    x["evidence"] = o["evidence"].clone();
+                }
+                // 用户标过对不对
+                if let Some(v) = o["feedback"]["verdict"].as_str() {
+                    x["user_verdict"] = json!(v);
+                }
+                x
+            }).collect();
+            let t = &p["type16"];
+            let traits: Vec<Value> = p["bigfive"]["behavior"].as_array().cloned().unwrap_or_default().into_iter()
+                .map(|b| json!({"trait": b["name"], "lean": b["lean"], "confidence": b["confidence"]})).collect();
+            let out = json!({
+                "key": p["key"], "kind": p["kind"], "from": p["from"], "to": p["to"], "version": p["version"], "generated_at": p["generated_at"],
+                "line": p["line"],
+                "type16": {"code": t["code"], "name": t["name"], "axes": t["axes"].as_array().cloned().unwrap_or_default().into_iter()
+                    .map(|a| json!({"axis": a["name"], "side": a["side"], "sides": a["sides"]})).collect::<Vec<_>>()},
+                "observations": obs,
+                "traits": traits,
+                "self_report": if p["bigfive"]["self"].is_null() { Value::Null } else { json!({"self": p["bigfive"]["self"], "compare": p["bigfive"]["compare"], "quiz_at": p["bigfive"]["quiz_at"]}) },
+                "periods": crate::profile::list_portraits().as_array().cloned().unwrap_or_default().into_iter()
+                    .map(|x| json!({"key": x["key"], "line": x["line"]})).collect::<Vec<_>>(),
+            });
+            Ok(text(serde_json::to_string_pretty(&out).unwrap()))
+        }
         "get_rules_and_projects" => Ok(text(serde_json::to_string_pretty(&json!({"rules": crate::data::get_rules(), "projects": crate::data::list_projects()})).unwrap())),
         _ => Err(format!("没有这个工具：{name}")),
     }
@@ -97,7 +132,7 @@ pub fn serve() {
                 "protocolVersion": req["params"]["protocolVersion"].as_str().unwrap_or(VERSION),
                 "capabilities": {"tools": {}},
                 "serverInfo": {"name": "beayy", "version": env!("CARGO_PKG_VERSION")},
-                "instructions": "Beayy 记录了用户在电脑和手机上的一天：每 10 分钟的摘要、每小时的摘要、时间花在哪些领域和项目、日总结。时间都是 ISO8601（UTC）或本地日期 YYYY-MM-DD。"
+                "instructions": "Beayy 记录了用户在电脑和手机上的一天：每 10 分钟的摘要、每小时的摘要、时间花在哪些领域和项目、日总结；还按周、月、年出画像（get_portrait）：一句话、16 型、观察、大五倾向，都是从记录里归纳的行为规律，不是诊断。时间都是 ISO8601（UTC）或本地日期 YYYY-MM-DD。"
             })),
             "tools/list" => Ok(json!({"tools": tools()})),
             "tools/call" => {
@@ -117,5 +152,18 @@ pub fn serve() {
         };
         let _ = writeln!(out, "{resp}");
         let _ = out.flush();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tools_list_portrait_with_optional_evidence() {
+        let t = tools();
+        let p = t.as_array().unwrap().iter().find(|x| x["name"] == "get_portrait").expect("有 get_portrait");
+        assert_eq!(p["inputSchema"]["properties"]["evidence"]["type"], "boolean");
+        assert!(p["inputSchema"].get("required").is_none());
     }
 }

@@ -934,6 +934,8 @@ a.mx-btn { text-decoration: none; }
   .me .me-name { flex: none; font-size: 11px; line-height: 14px; } .me-sub, .me-chev { display: none; }  /* 不 flex:1，免得在竖排里撑高、把图标顶上去 */
   .body { height: auto; overflow: visible; }
   .page { max-width: none; padding: calc(16px + env(safe-area-inset-top)) 16px calc(88px + env(safe-area-inset-bottom)); }
+  /* 刘海那一条：滚上去的内容不从状态栏底下透出来 */
+  body::before { content: ""; position: fixed; z-index: 19; left: 0; right: 0; top: 0; height: env(safe-area-inset-top); background: var(--page); pointer-events: none; }
   .mx-title { font-size: 24px; line-height: 32px; }
   .toolbar { margin-bottom: var(--space-4); }
   /* 页签和右边的控件排一行，页签放不下就横滑；右边带同步时刻那句、或页签后面还跟着切换块时照旧换行（2026-11-16） */
@@ -1169,3 +1171,6 @@ ol.up-notes li::before { content: counter(up) "."; position: absolute; left: 0; 
   .me-dr-x { top: calc(10px + env(safe-area-inset-top)); }
 }
 .nw { white-space: nowrap; }
+
+/* 触屏：抽屉打开时关闭键拿到焦点，不画焦点框（读屏有自己的光标） */
+@media (pointer: coarse) { .me-dr-x:focus { outline: none; box-shadow: none; } }

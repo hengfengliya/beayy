@@ -889,7 +889,7 @@ impl Summarizer {
     fn note_usage(&self, kind: &str, model: &str, usage: &Value) {
         let n = |k: &str| usage.get(k).and_then(Value::as_i64).unwrap_or(0);
         let line = json!({"at": Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true), "kind": kind, "model": model,
-            "official": self.official(), "in": n("prompt_tokens"), "out": n("completion_tokens")});
+            "official": self.official() && std::env::var("BEAYY_COMPARE_MODEL").map_or(true, |m| m.is_empty()), "in": n("prompt_tokens"), "out": n("completion_tokens")});
         let dir = self.root.join("logs");
         let _ = fs::create_dir_all(&dir);
         if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(dir.join("llm_usage.jsonl")) {
@@ -906,8 +906,12 @@ impl Summarizer {
     /// json＝false 时不解析，原文放在 {"text": …} 里回来
     fn chat_t(&self, kind: &str, system: &str, user: &str, temperature: f64, json: bool) -> Result<(Map<String, Value>, Value), String> {
         let (gateway, model) = self.settings();
+        // 对比模型用（开发）：BEAYY_COMPARE_MODEL 设了就绕过官方，直接用设置里的网关和自己的密钥调这个模型
+        let compare = std::env::var("BEAYY_COMPARE_MODEL").ok().filter(|m| !m.is_empty());
+        let official = self.official() && compare.is_none();
+        let model = compare.unwrap_or(model);
         // 官方：地址是同步服务的代理，认证用账号令牌（模型由服务器定）；自己的网关：地址、模型、密钥都用设置里的
-        let (url, auth) = if self.official() {
+        let (url, auth) = if official {
             beayy_sync::official_llm(&beayy_core::data_root()).ok_or("用官方模型要先登录 Beayy 账号：设置 → AI → 模型")?
         } else {
             if model.is_empty() {
@@ -922,8 +926,12 @@ impl Summarizer {
         } else {
             system
         };
-        let body = json!({"model": model, "temperature": temperature, "messages": [
+        let mut body = json!({"model": model, "temperature": temperature, "messages": [
             {"role": "system", "content": system}, {"role": "user", "content": user}]});
+        // 官方服务按用途记账：画像不算进每月模型额度（旧服务端不认这个键，照常算）
+        if official {
+            body["kind"] = json!(kind);
+        }
         let agent: ureq::Agent = beayy_sync::http_agent(ureq::Agent::config_builder()
             .proxy(None)
             .tls_config(beayy_core::tls!())

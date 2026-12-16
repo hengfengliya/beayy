@@ -325,7 +325,10 @@ pub fn catch_up(today: NaiveDate) -> usize {
     let r = generate(&p.key);
     let mut st = st;
     match &r {
-        Ok(_) => st[&p.key] = json!({"at": Utc::now().timestamp()}),
+        Ok(_) => {
+            st[&p.key] = json!({"at": Utc::now().timestamp()});
+            write_me_bundles();
+        }
         Err(e) => {
             let fails = st[&p.key]["fails"].as_i64().unwrap_or(0) + 1;
             let wait = (3600 * (1i64 << (fails - 1).min(3))).min(6 * 3600);
@@ -435,7 +438,36 @@ pub fn save_feedback(key: String, id: String, verdict: String, note: Option<Stri
     pt::add_feedback(
         &root,
         pt::Feedback { id, key, verdict, note: note.unwrap_or_default().trim().to_string(), text, at: Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true) },
-    )
+    )?;
+    std::thread::spawn(write_me_bundles);
+    Ok(())
+}
+
+/// 手机看「我」页用：手机不算画像，电脑把每期「我」页要的整份（同 get_me）存成 <数据根>/me/<期>.json，
+/// 随同步传给手机（块名 me.<期>.json）。内容没变不重写，免得每轮重传；没有画像了的期删掉
+pub fn write_me_bundles() {
+    static BUSY: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let Ok(_g) = BUSY.try_lock() else { return };
+    let root = beayy_core::data_root();
+    let dir = root.join("me");
+    if std::fs::create_dir_all(&dir).is_err() {
+        return;
+    }
+    let keys: Vec<String> = pt::list(&root).iter().filter_map(|x| x["key"].as_str().map(String::from)).collect();
+    for key in &keys {
+        let Ok(v) = get_me(Some(key.clone()), None) else { continue };
+        let text = serde_json::to_string(&v).unwrap_or_default();
+        let f = dir.join(format!("{key}.json"));
+        if std::fs::read_to_string(&f).ok().as_deref() != Some(text.as_str()) {
+            let _ = std::fs::write(&f, text);
+        }
+    }
+    for e in std::fs::read_dir(&dir).map(|r| r.flatten().collect::<Vec<_>>()).unwrap_or_default() {
+        let n = e.file_name().to_string_lossy().to_string();
+        if n.strip_suffix(".json").map(|k| !keys.iter().any(|x| x == k)).unwrap_or(false) {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
 }
 
 /// 大五自评问卷：{items: [{n, text, trait}], scale: [{value, text}], latest}。text 是中文，界面用 tr() 翻（英文就是原题）
@@ -453,6 +485,7 @@ pub fn save_quiz(answers: Vec<Option<u8>>) -> Result<Value, String> {
     let scores = bp::bigfive::score(&answers)?;
     let q = bp::bigfive::Quiz { answers, at: Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true), scores };
     pt::save_quiz(&beayy_core::data_root(), &q)?;
+    std::thread::spawn(write_me_bundles);
     serde_json::to_value(q).map_err(|e| e.to_string())
 }
 
@@ -460,6 +493,7 @@ pub fn save_quiz(answers: Vec<Option<u8>>) -> Result<Value, String> {
 #[tauri::command(async)]
 pub fn regenerate_portrait(key: String) -> Result<Value, String> {
     generate(&key)?;
+    write_me_bundles();
     get_portrait(Some(key), None)
 }
 

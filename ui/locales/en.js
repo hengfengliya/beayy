@@ -2104,5 +2104,9 @@ window.I18N_EN = {
   "存成图片": "Save image",
   "分享": "Share",
   "存到了下载文件夹": "Saved to Downloads",
-  "找不到下载文件夹": "Can't find the Downloads folder"
+  "找不到下载文件夹": "Can't find the Downloads folder",
+  "本月画像生成次数太多了，下个月 1 号恢复": "Too many portraits generated this month. It resets on the 1st",
+  "不占模型额度": "Doesn't count toward the model quota",
+  "画像在电脑版上生成，同步后在这里看": "Portraits are made on the desktop app and show up here after syncing",
+  "在电脑版上做 20 道题以后，这里会把你对自己的看法和记录里的倾向并排放": "Take the 20-question quiz in the desktop app to see how you see yourself next to what your records show"
 };

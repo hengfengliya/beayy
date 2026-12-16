@@ -1275,13 +1275,8 @@ pub fn list_days() -> Vec<Value> {
             let md = summary_of(&repo, date);
             let nd = NaiveDate::parse_from_str(date, "%Y-%m-%d").unwrap();
             let phone = phone_day(&ev, nd, &names);
-            let mut c = pack.as_ref().map(|p| p["computer"].clone()).unwrap_or(Value::Null);
-            // 还没有数据包的那天（通常是今天）：电脑用自采事件实时算
-            if c.get("active_sec").map(Value::is_null).unwrap_or(true) {
-                if let Some(l) = live_computer(nd) {
-                    c = l;
-                }
-            }
+            // 电脑：先用自采记录（和日总结、画像同一口径，含同步来的别的电脑）；自采以前的日子才用数据包
+            let c = live_computer(nd).unwrap_or_else(|| pack.as_ref().map(|p| p["computer"].clone()).unwrap_or(Value::Null));
             if raw.contains(date) && c.is_null() && phone.is_none() {
                 return None;
             }
@@ -1320,11 +1315,8 @@ pub(crate) fn get_day_opt(date: String, online: bool) -> Value {
     let Ok(nd) = NaiveDate::parse_from_str(&date, "%Y-%m-%d") else { return Value::Null };
     let pack = pack_of(&repo, &date);
     let own = self_segments().remove(&date).unwrap_or_default();
-    let live = if pack.as_ref().map(|p| p["computer"]["active_sec"].is_null() || p["partial"] == true).unwrap_or(true) || date == Local::now().format("%Y-%m-%d").to_string() {
-        live_computer(nd)
-    } else {
-        None
-    };
+    // 电脑时长一律先用自采记录（所有电脑、和日总结、画像同一个口径）；自采以前的日子才退回数据包
+    let live = live_computer(nd);
     let taken: HashSet<String> = own.iter().filter_map(|s| s["start"].as_str().map(String::from)).collect();
     let mut segs: Vec<Value> = pack.as_ref().map(|p| codex_segments(p, nd)).unwrap_or_default();
     segs.retain(|s| !taken.contains(s["start"].as_str().unwrap_or("")));
@@ -1989,6 +1981,48 @@ mod tests {
         let days = list_days();
         let row = days.iter().find(|d| d["date"] == day.to_string()).expect("昨天应该在日期列表里");
         assert!(row["active_sec"].as_i64().unwrap_or(0) >= 300, "{row}");
+        // 手机的「我」页：没同步来的是 synced false；同步来了按 kind 挑最新的一期
+        assert_eq!(synced_me(None, None), json!({"synced": false}));
+        let me = beayy_core::data_root().join("devices").join("mac-a").join("me");
+        fs::create_dir_all(&me).unwrap();
+        let periods = json!([{"key": "2030-W10", "kind": "week"}, {"key": "2030-02", "kind": "month"}]);
+        fs::write(me.join("2030-02.json"), json!({"key": "2030-02", "periods": periods}).to_string()).unwrap();
+        fs::write(me.join("2030-W10.json"), json!({"key": "2030-W10", "periods": periods}).to_string()).unwrap();
+        let v = synced_me(None, Some("month".into()));
+        assert_eq!((v["key"].as_str(), v["synced"].as_bool()), (Some("2030-02"), Some(true)), "{v}");
+        assert_eq!(synced_me(None, None)["key"], "2030-W10");
+        assert_eq!(synced_me(Some("2030-02".into()), None)["key"], "2030-02");
         let _ = fs::remove_dir_all(&home);
     }
+}
+
+/// 手机的「我」页：电脑算好、同步来的整份（devices/<电脑>/me/<期>.json，见 profile::write_me_bundles）。
+/// 同一期有几台电脑的，取最新写的那份。key 不给：kind（week、month、year）里最新的一期；kind 也不给：最新的一期。
+/// 一份也没有：返回 {synced: false}（页面说「画像在电脑上生成」）；同步来的整份里带 synced: true，页面据此不显示只有电脑能做的操作
+#[cfg_attr(not(beayy_mobile), allow(dead_code))]
+pub fn synced_me(key: Option<String>, kind: Option<String>) -> Value {
+    let mut best: BTreeMap<String, (std::time::SystemTime, PathBuf)> = BTreeMap::new();
+    for dev in fs::read_dir(beayy_core::data_root().join("devices")).map(|r| r.flatten().collect::<Vec<_>>()).unwrap_or_default() {
+        for f in fs::read_dir(dev.path().join("me")).map(|r| r.flatten().collect::<Vec<_>>()).unwrap_or_default() {
+            let n = f.file_name().to_string_lossy().to_string();
+            let (Some(k), Ok(t)) = (n.strip_suffix(".json"), f.metadata().and_then(|m| m.modified())) else { continue };
+            if best.get(k).map(|b| t > b.0).unwrap_or(true) {
+                best.insert(k.to_string(), (t, f.path()));
+            }
+        }
+    }
+    let read = |p: &PathBuf| fs::read_to_string(p).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok());
+    // 期的列表：最新写的那份里带的（和电脑上一致）
+    let Some(newest) = best.values().max_by_key(|x| x.0).and_then(|x| read(&x.1)) else { return json!({"synced": false}) };
+    let periods = newest["periods"].clone();
+    let key = key.filter(|k| best.contains_key(k)).or_else(|| {
+        periods.as_array().into_iter().flatten()
+            .filter(|x| kind.as_deref().map(|k| x["kind"] == k).unwrap_or(true))
+            .filter_map(|x| x["key"].as_str()).find(|k| best.contains_key(*k)).map(String::from)
+    });
+    let Some(key) = key else { return json!({"synced": true, "status": newest["status"], "periods": periods, "key": null}) };
+    let mut v = read(&best[&key].1).unwrap_or_else(|| json!({}));
+    v["periods"] = periods;
+    v["synced"] = json!(true);
+    v
 }

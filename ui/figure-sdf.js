@@ -113,8 +113,10 @@ export function skeleton(pose) {
     const elbow = add(sh, mv(Ra, [0, -D.upper, 0]));
     const Re = mm(Ra, euler(am.el));
     const wrist = add(elbow, mv(Re, [0, -D.fore, 0]));
-    const hand = add(wrist, mv(Re, [0, -0.03, 0]));
-    arms[k] = { sh, elbow, wrist, hand, R: Re };
+    const hand = add(wrist, mv(Re, [0, -0.032, 0]));
+    // 连指手套的大拇指：朝身体中线、略朝前
+    const thumb = add(wrist, mv(Re, [-s * 0.036, -0.018, 0.022]));
+    arms[k] = { sh, elbow, wrist, hand, thumb, R: Re };
   }
   const pelvis = at([0, -0.02, 0], Rs), chest = at([0, 0.27, 0], Rs), neckBase = at([0, D.neck - 0.04, 0], Rs);
   const Rn = mm(Rs, euler(pose.neck || [0, 0, 0]));
@@ -182,14 +184,27 @@ export function shapes(sk, mods = {}) {
     const h = mtv(Rh, sub(p, hd));
     d = smin(d, ellipsoid(h, HEAD), 0.04);
     for (const [a, b, r1, r2] of limbs) d = smin(d, roundCone(p, a, b, r1, r2), 0.045);
-    for (const c of hands) d = smin(d, ellipsoid(sub(p, c), [0.052, 0.058, 0.046]), 0.035);
+    // 手：连指手套——一团手掌加一个大拇指，陶土玩具那样不分手指
+    for (const k of ["L", "R"]) {
+      const q = mtv(A[k].R, sub(p, A[k].hand));
+      let m = ellipsoid(q, [0.05, 0.062, 0.04]);
+      m = smin(m, ellipsoid(sub(p, A[k].thumb), [0.021, 0.028, 0.021]), 0.014);
+      d = smin(d, m, 0.03);
+    }
     return d;
   };
-  const shoe = mods.sporty ? [0.083, 0.058, 0.122] : [0.072, 0.046, 0.108];
+  // 运动鞋：更大更高，整只上亮色、白色厚鞋底，缩小了也一眼看得出
+  const shoe = mods.sporty ? [0.088, 0.064, 0.13] : [0.072, 0.046, 0.108];
+  const footC = ["L", "R"].map((k) => add(L[k].toe, [0, mods.sporty ? 0.012 : 0, -0.012]));
+  // 鞋底：离哪只脚近，就看是不是在那只鞋的下面一截（走路抬起的那只也有鞋底）
+  const sole = (p) => {
+    const c = Math.abs(p[0] - footC[0][0]) + Math.abs(p[2] - footC[0][2]) < Math.abs(p[0] - footC[1][0]) + Math.abs(p[2] - footC[1][2]) ? footC[0] : footC[1];
+    return p[1] < c[1] - shoe[1] * 0.05;
+  };
   const feet = (p) => {
     let d = 1e9;
     for (const k of ["L", "R"]) {
-      const c = add(L[k].toe, [0, mods.sporty ? 0.012 : 0, -0.012]);
+      const c = footC[k === "L" ? 0 : 1];
       d = Math.min(d, ellipsoid(sub(p, c), shoe));
     }
     return d;
@@ -215,7 +230,7 @@ export function shapes(sk, mods = {}) {
   const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
   for (const v of pts) for (let i = 0; i < 3; i++) { lo[i] = Math.min(lo[i], v[i]); hi[i] = Math.max(hi[i], v[i]); }
   for (let i = 0; i < 3; i++) { lo[i] -= 0.3; hi[i] += 0.3; }
-  return { all, body, feet, scarf, hair, box: [lo, hi], headBox: [sub(hd, [0.32, 0.32, 0.32]), add(hd, [0.32, 0.32, 0.32])] };
+  return { all, body, feet, sole, scarf, hair, box: [lo, hi], headBox: [sub(hd, [0.32, 0.32, 0.32]), add(hd, [0.32, 0.32, 0.32])] };
 }
 
 // ---------- Marching Cubes ----------
@@ -310,14 +325,14 @@ function paint(pos, ao, parts) {
     for (let i = 0; i < parts.length; i++) { const d = parts[i].f(p); if (d < bd) { bd = d; best = i; } }
     const pc = parts[best];
     let c = pc.color;
-    if (pc.sole && p[1] < pc.sole) c = pc.soleColor;
+    if (pc.sole && pc.sole(p)) c = pc.soleColor;
     const a = 0.42 + 0.58 * ao[w];
     col[v] = c[0] * a; col[v + 1] = c[1] * a; col[v + 2] = c[2] * a;
   }
   return col;
 }
 
-export const COLORS = { clay: 0xe8dfd2, hairN: 0x2f3442, hairD: 0x7a4b2c, hair_: 0x4a443e, shoe: 0xf4f1ea, sole: 0x8f8679, accent: 0x7fa48f };
+export const COLORS = { clay: 0xe8dfd2, hairN: 0x2f3442, hairD: 0x7a4b2c, hair_: 0x4a443e, shoe: 0xe0694a, sole: 0x4a4540, accent: 0x7fa48f };
 
 /** 一套网格：身体（含鞋、围巾）和头发两块。step 越小越细 */
 export function buildMeshes(code, mods = {}, step = 0.012) {
@@ -331,7 +346,7 @@ export function buildMeshes(code, mods = {}, step = 0.012) {
   const bn = normals(S.all, b.pos);
   const bc = paint(b.pos, occlusion(occ, b.pos, bn), [
     { f: S.body, color: hex(COLORS.clay) },
-    { f: S.feet, color: hex(mods.sporty ? COLORS.shoe : COLORS.clay), sole: mods.sporty ? 0.03 : 0, soleColor: hex(mods.accent || COLORS.accent) },
+    { f: S.feet, color: hex(mods.sporty ? COLORS.shoe : COLORS.clay), sole: mods.sporty ? S.sole : null, soleColor: hex(COLORS.sole) },
     { f: S.scarf, color: hex(mods.accent || COLORS.accent) },
   ]);
   const h = march(S.hair, S.headBox, step * 0.8);

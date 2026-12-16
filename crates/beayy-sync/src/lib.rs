@@ -5,6 +5,8 @@
 //! - 本机写的日、周、月总结（`<数据根>/daily/日总结_YYYYMMDD.md`、`周总结_YYYYMMDD.md`、`月总结_YYYYMM.md`）也同步，
 //!   块名 `daily.d.YYYYMMDD.md`、`daily.w.YYYYMMDD.md`、`daily.m.YYYYMM.md`（块名只能是 ASCII），
 //!   别的设备下载到 `devices/<设备>/daily/<原文件名>`（手机不写总结，全靠这个看）。
+//! - 电脑算好的「我」页整份（`<数据根>/me/<期>.json`，画像、维度卡、16 型）也同步，块名 `me.<期>.json`，
+//!   别的设备下载到 `devices/<设备>/me/<期>.json`（手机不算画像，全靠这个看）。
 //! - 设备改名：每台设备把自己改过的名字写在 `<数据根>/device_names.json`（{设备: {name, at}}），块名 `names.json`
 //!   同步；别的设备下载到 `devices/<设备>/device_names.json`，读取时按改名时刻取最新的。
 //! - 下载来的设备目录里放一个 `.synced` 标记：换账号、重登录清了状态以后，也不会把别人的数据当成自己的再传上去。
@@ -1366,6 +1368,8 @@ pub fn rename_device(root: &Path, id: &str, name: &str) -> Result<(), String> {
 const SUM: &str = "sum.";
 /// 日、周、月总结块名的前缀
 const DAILY: &str = "daily.";
+/// 「我」页整份（电脑算好给手机看）块名的前缀：me.<期>.json，本机文件 <数据根>/me/<期>.json，下载到 devices/<设备>/me/
+const ME: &str = "me.";
 const DAILY_KINDS: [(&str, &str); 3] = [("d", "日总结_"), ("w", "周总结_"), ("m", "月总结_")];
 
 /// 总结文件名 → 块名（日总结_20261028.md → daily.d.20261028.md）；不是总结返回 None
@@ -1496,6 +1500,20 @@ fn sync_round(root: &Path, local_device: &str, upload: bool) -> Option<Report> {
     // 本机写的日、周、月总结（<数据根>/daily/），块名 daily.<d|w|m>.<日期>.md
     for f in fs::read_dir(root.join("daily")).ok().filter(|_| upload).map(|r| r.filter_map(|e| e.ok()).collect::<Vec<_>>()).unwrap_or_default() {
         let Some(name) = daily_block(&f.file_name().to_string_lossy()) else { continue };
+        let Ok(meta) = f.metadata() else { continue };
+        let mtime = meta.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0);
+        let sig = (meta.len(), mtime);
+        if st.up.get(&format!("{local_device}/{name}")) != Some(&sig) {
+            todo.push((local_device.to_string(), name, f.path(), sig));
+        }
+    }
+    // 本机算好的「我」页（<数据根>/me/<期>.json），块名 me.<期>.json
+    for f in fs::read_dir(root.join("me")).ok().filter(|_| upload).map(|r| r.filter_map(|e| e.ok()).collect::<Vec<_>>()).unwrap_or_default() {
+        let file = f.file_name().to_string_lossy().to_string();
+        let name = format!("{ME}{file}");
+        if !file.ends_with(".json") || !safe_name(&name) {
+            continue;
+        }
         let Ok(meta) = f.metadata() else { continue };
         let mtime = meta.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0);
         let sig = (meta.len(), mtime);
@@ -1879,6 +1897,11 @@ fn store_file(root: &Path, d: &str, n: &str, plain: Vec<u8>) -> Result<(), Strin
         fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         return fs::write(dir.join(file), plain).map_err(|e| e.to_string());
     }
+    if let Some(file) = n.strip_prefix(ME).filter(|f| f.ends_with(".json")) {
+        let dir = dev.join("me");
+        fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        return fs::write(dir.join(file), plain).map_err(|e| e.to_string());
+    }
     if let Some(file) = n.strip_prefix(SUM) {
         // 同一分段重写过的摘要只留最新的（文件名前 19 位是分段开始时刻）
         let dir = dev.join("summaries");
@@ -1935,15 +1958,19 @@ mod tests {
         let seg = ra.join("devices/mac-a/segments/2026-10-29T01-00-00Z");
         fs::create_dir_all(&seg).unwrap();
         fs::write(seg.join("events.jsonl"), "{\"x\":1}\n").unwrap();
+        // 电脑算好的「我」页整份：手机下载到 devices/<电脑>/me/
+        fs::create_dir_all(ra.join("me")).unwrap();
+        fs::write(ra.join("me/2030-02.json"), "{\"key\":\"2030-02\"}").unwrap();
         let code = folder_create(&ra, dir.to_str().unwrap(), "password-1").unwrap();
         assert!(folder_create(&ra, dir.to_str().unwrap(), "password-1").is_err());
         let r = sync_once(&ra, "mac-a").unwrap();
-        assert_eq!((r.uploaded, r.errors.len()), (1, 0));
+        assert_eq!((r.uploaded, r.errors.len()), (2, 0));
         assert!(folder_join(&rb, dir.to_str().unwrap(), "wrong-pass").is_err());
         folder_join(&rb, dir.to_str().unwrap(), "password-1").unwrap();
         let r = sync_once(&rb, "mac-b").unwrap();
-        assert_eq!((r.downloaded, r.errors.len()), (1, 0));
+        assert_eq!((r.downloaded, r.errors.len()), (2, 0));
         assert_eq!(fs::read_to_string(rb.join("devices/mac-a/segments/2026-10-29T01-00-00Z/events.jsonl")).unwrap(), "{\"x\":1}\n");
+        assert_eq!(fs::read_to_string(rb.join("devices/mac-a/me/2030-02.json")).unwrap(), "{\"key\":\"2030-02\"}");
         // 再同步一轮：没有变的不重下
         assert_eq!(sync_once(&rb, "mac-b").unwrap().downloaded, 0);
         // 恢复码重设主密码后，新密码能加入
