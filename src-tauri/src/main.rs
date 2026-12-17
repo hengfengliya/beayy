@@ -586,7 +586,7 @@ fn main() {
             let phone = MenuItem::with_id(app, "phone", tr("iPhone：读取中"), false, None::<&str>)?;
             let pause = MenuItem::with_id(app, "pause", tr("暂停记录"), true, None::<&str>)?;
             let data = MenuItem::with_id(app, "data", tr("打开数据目录"), true, None::<&str>)?;
-            let login = CheckMenuItem::with_id(app, "login", tr("开机自动启动"), cfg!(any(target_os = "macos", target_os = "windows")), login_item(), None::<&str>)?;
+            let login = CheckMenuItem::with_id(app, "login", tr("登录时自动启动"), cfg!(any(target_os = "macos", target_os = "windows")), login_item(), None::<&str>)?;
             let quit_item = MenuItem::with_id(app, "quit", tr("退出"), true, None::<&str>)?;
             let sep1 = PredefinedMenuItem::separator(app)?;
             let sep2 = PredefinedMenuItem::separator(app)?;
@@ -689,7 +689,7 @@ fn main() {
                     fda = p.full_disk_access;
                     let _ = perm.set_text(permission_line());
                     let _ = tap.set_text(tr(if capturing() { "键鼠监听：运行中" } else { "键鼠监听：未启动" }));
-                    let _ = (title.set_text(title_text()), open.set_text(tr("打开 Beayy")), data.set_text(tr("打开数据目录")), login.set_text(tr("开机自动启动")), quit_item.set_text(tr("退出")));
+                    let _ = (title.set_text(title_text()), open.set_text(tr("打开 Beayy")), data.set_text(tr("打开数据目录")), login.set_text(tr("登录时自动启动")), quit_item.set_text(tr("退出")));
                     // 定时暂停到点：自动继续
                     let due = st.paused_until.lock().unwrap().map(|t| t <= chrono::Utc::now()).unwrap_or(false);
                     if due {

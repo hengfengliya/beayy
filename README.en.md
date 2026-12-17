@@ -76,7 +76,7 @@ The sidebar has three pages: Today, Reviews and Me. Spending (import WeChat Pay 
 
 ## Ask your own past
 
-Beayy ships a local MCP server. Connect it to Claude Code, Claude Desktop or Cursor and ask things like "what was I working on last Wednesday afternoon?" or "which night did I stay up latest this month?". It's read-only, and the data never leaves your computer.
+Beayy ships a local MCP server. Connect it to Claude Code, Claude Desktop or Cursor and ask things like "what was I working on last Wednesday afternoon?" or "which night did I stay up latest this month?". It's read-only. When you ask, the AI tool sends the records it reads to the model it uses.
 
 ```bash
 claude mcp add beayy -- "/Applications/Beayy.app/Contents/MacOS/beayy" --mcp
@@ -104,7 +104,7 @@ Either way, records are compressed and encrypted on your device before they leav
 
 | | |
 |---|---|
-| Computer | Which app and window is in front, what you type and send, clicks, scrolling, on-screen text (via macOS Accessibility or Windows UI Automation), whether you're at the computer, sleep and lock. Password fields are never recorded. You can exclude apps entirely, pause at any time, and delete the last 15 minutes, hour or day |
+| Computer | Which app and window is in front, what you type and send, clicks, scrolling, on-screen text (via macOS Accessibility or Windows UI Automation), whether you're at the computer, sleep and lock. Password fields are never recorded. You can set any app to time only, pause at any time, and delete recent records |
 | Phone | iPhone Screen Time as synced to your Mac through iCloud: when each app was in the foreground and for how long. App contents are not visible. On Android, the Beayy Android app reads it itself (usage access) and syncs it to your computer, encrypted |
 | Location (optional) | Stops recorded by the iPhone app (arrival, departure, place name), encrypted and synced to your computer. Routes are not recorded |
 | Health (optional) | The iPhone app reads Apple Health (sleep, steps, activity, workouts, heart rate, mood and more) read-only, and syncs it to your computer encrypted. The Today view shows last night's sleep and the day's activity; the journal leaves out details like heart rate and mood |

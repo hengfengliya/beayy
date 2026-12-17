@@ -302,7 +302,7 @@ async function v2(req, env, p, url) {
     const b = await body(req);
     const name = String(b.name || "").trim().slice(0, 40);
     const avatar = b.avatar == null ? null : String(b.avatar);
-    if (avatar && (!avatar.startsWith("data:image/") || avatar.length > 300000)) return json({ error: "头像要是图片，且不超过 300KB" }, 400);
+    if (avatar && (!avatar.startsWith("data:image/") || avatar.length > 300000)) return json({ error: "头像请选不超过 300 KB 的图片" }, 400);
     const now = Date.now();
     await env.DB.prepare("UPDATE users SET display_name = ?, avatar = ?, profile_updated = ? WHERE user = ?").bind(name || null, avatar, now, user).run();
     return json({ updated: now });

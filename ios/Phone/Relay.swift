@@ -220,7 +220,7 @@ final class Uploader: NSObject, ObservableObject, URLSessionTaskDelegate {
                 try SyncCrypto.seal(key: acct.key, device: device, name: name, plain: plain).write(to: out, options: .atomic)
             } catch {
                 release(desc)
-                DispatchQueue.main.async { self.lastError = tr("录音：{id} 封装没成功（{e}），先留在手机上，告诉凤梨", ["id": seg.id, "e": error.localizedDescription]) }
+                DispatchQueue.main.async { self.lastError = tr("录音：{id} 封装没成功（{e}），先留在手机上。请截图发到 github.com/hengfengliya/beayy/issues", ["id": seg.id, "e": error.localizedDescription]) }
                 continue
             }
             start(acct, device: device, name: name, file: out, desc: desc)
@@ -241,7 +241,7 @@ final class Uploader: NSObject, ObservableObject, URLSessionTaskDelegate {
                 try SyncCrypto.seal(key: acct.key, device: Config.device, name: name, plain: snap.rows).write(to: out, options: .atomic)
             } catch {
                 release(desc)
-                DispatchQueue.main.async { self.lastError = tr("位置：{day} 封装没成功（{e}），先留在手机上，告诉凤梨", ["day": day, "e": error.localizedDescription]) }
+                DispatchQueue.main.async { self.lastError = tr("位置：{day} 封装没成功（{e}），先留在手机上。请截图发到 github.com/hengfengliya/beayy/issues", ["day": day, "e": error.localizedDescription]) }
                 continue
             }
             start(acct, device: Config.device, name: name, file: out, desc: desc)
@@ -260,7 +260,7 @@ final class Uploader: NSObject, ObservableObject, URLSessionTaskDelegate {
                 try SyncCrypto.seal(key: acct.key, device: Config.device, name: name, plain: Health.shared.dayRows(day)).write(to: out, options: .atomic)
             } catch {
                 release(desc)
-                DispatchQueue.main.async { self.lastError = tr("健康：{day} 封装没成功（{e}），先留在手机上，告诉凤梨", ["day": day, "e": error.localizedDescription]) }
+                DispatchQueue.main.async { self.lastError = tr("健康：{day} 封装没成功（{e}），先留在手机上。请截图发到 github.com/hengfengliya/beayy/issues", ["day": day, "e": error.localizedDescription]) }
                 continue
             }
             start(acct, device: Config.device, name: name, file: out, desc: desc)
@@ -290,7 +290,7 @@ final class Uploader: NSObject, ObservableObject, URLSessionTaskDelegate {
         let cancelled = (error as? URLError)?.code == .cancelled  // 退出登录，或旧版的任务
         let webdav = Account.shared.credentials?.isServer == false
         if webdav && status == 409 { WebDAV.forgetDirs() }  // 目录被删了：下次重建
-        finish(desc, ok: ok, error: ok || cancelled ? nil : netErrorText(error, status: status, service: webdav ? "WebDAV" : "同步服务", upload: true))
+        finish(desc, ok: ok, error: ok || cancelled ? nil : netErrorText(error, status: status, service: webdav ? "WebDAV" : "Beayy 服务", upload: true))
     }
 
     /// 一块传完：成功才删本地文件、记下传过的版本；失败的留着下次再传，error 是给人看的（取消的没有）

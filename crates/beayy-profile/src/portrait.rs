@@ -267,6 +267,25 @@ pub fn dim_has_data(dim: &str, pm: &PeriodMetrics, texts: &BTreeMap<NaiveDate, D
         })
 }
 
+/// 只有苹果健康的数据：没有电脑、手机的读数
+pub fn health_only(pm: &PeriodMetrics) -> bool {
+    let has = |d| dim_has_data(d, pm, &BTreeMap::new());
+    has("body") && !has("time") && !has("focus") && !has("phone")
+}
+
+/// 句子提到的星期几：「周三」「星期三」算周三，「周末」算周末
+static WEEKDAY_WORD: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?:周|星期|礼拜)([一二三四五六日天末])").unwrap());
+
+/// 提到了星期几，程序算的规律里却没有
+fn unbacked_weekday(text: &str, pats: &[String]) -> bool {
+    WEEKDAY_WORD.captures_iter(text).any(|c| {
+        let w = format!("周{}", c[1].replace('天', "日"));
+        let weekend = matches!(&c[1], "六" | "日" | "天");
+        !pats.iter().any(|p| p.starts_with(&w) || (weekend && p.starts_with("周末")))
+    })
+}
+
 /// 句子里不许出现的标签
 static LABELS: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)\bMBTI\b|\b[EI][NS][TF][JP](-[AT])?\b|九型人格|Enneagram|星座|人格类型|personality type")
@@ -551,7 +570,21 @@ pub fn settle(
     let fb = latest_feedback(feedback);
     let mut keep = vec![];
     let mut dropped = vec![];
+    // 月、年里拿读数说星期几，或只有健康数据的期：要有程序算出的规律撑着。周画像说的是某一天，不拦
+    let only_body = health_only(cx.pm);
+    let long = cx.pm.kind != crate::period::PeriodKind::Week;
+    let pats = (only_body || long).then(|| weekday_patterns(cx.days));
     for mut o in obs {
+        let by_metric = o.evidence.iter().all(|e| e.source == "metric");
+        if (only_body || by_metric) && pats.as_ref().is_some_and(|p| unbacked_weekday(&o.text, p)) {
+            dropped.push(Dropped {
+                id: o.id,
+                text: o.text,
+                reason: "星期几差得不明显".into(),
+                detail: String::new(),
+            });
+            continue;
+        }
         if let Err(w) = check(&o, cx) {
             dropped.push(Dropped {
                 id: o.id,
@@ -606,23 +639,22 @@ pub fn settle(
             .iter()
             .all(|e| e.source == "metric" && e.date == cx.pm.key)
     };
-    let best = keep
+    let mut best: Vec<(f64, String)> = keep
         .iter()
         .filter(|o| pure(o))
-        .max_by(|a, b| {
-            a.confidence
-                .partial_cmp(&b.confidence)
-                .unwrap_or(std::cmp::Ordering::Equal)
-        })
-        .map(|o| o.id.clone());
+        .map(|o| (o.confidence, o.id.clone()))
+        .collect();
+    best.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
+    // 只有健康数据时，说的就是作息和活动量的整体变化，多留两条
+    best.truncate(if health_only(cx.pm) { 3 } else { 1 });
     let (keep, extra): (Vec<Observation>, Vec<Observation>) = keep
         .into_iter()
-        .partition(|o| !pure(o) || Some(&o.id) == best.as_ref());
+        .partition(|o| !pure(o) || best.iter().any(|b| b.1 == o.id));
     for o in extra {
         dropped.push(Dropped {
             id: o.id,
             text: o.text,
-            reason: "只和基线、上期比的观察只留一条".into(),
+            reason: "只和基线、上期比的观察留够了".into(),
             detail: String::new(),
         });
     }
@@ -704,6 +736,41 @@ pub fn material(
     }
     let n = est_tokens(&text);
     (text, n)
+}
+
+/// 只有健康数据时放在材料最前面：写什么、不写什么，和往前几期的读数。past 从早到晚，不含这期
+pub fn health_note(pm: &PeriodMetrics, past: &[PeriodMetrics]) -> String {
+    if !health_only(pm) {
+        return String::new();
+    }
+    const IDS: [&str; 6] = [
+        "rhythm.sleep_onset",
+        "rhythm.wake",
+        "rhythm.sleep_onset_sd",
+        "body.sleep_sec",
+        "body.steps",
+        "body.resting_hr",
+    ];
+    let mut s = String::from(
+        "# 这期只有苹果健康的数据（这一节优先于说明里的条数要求）\n\n写 2–4 条观察就够，不写 topic。只写三样：作息（几点睡、几点起、睡多久）、活动量（一天大概走多少）、长期的变化（和上期、平时、往前几期比是在变早、变晚、变多、变少，还是一直没变）。不写星期几，除非「星期几的规律」一节列了。睡眠偏短可能是没戴表，别当成睡得少来说。一句话画像的第一句写这个人的作息或活动量的整体样子，第二句写最大的长期变化；没什么变化就写「和前几个月一样」这类实话。\n",
+    );
+    let ok = |p: &PeriodMetrics, id: &str| p.readings.get(id).filter(|r| r.status == "ok").and_then(|r| r.value);
+    if !past.is_empty() {
+        s += "\n往前几期的读数（看走向用；证据只能引这期、@prev、@base）：\n期";
+        for id in IDS {
+            s += &format!("｜{}", registry::get(id).map(|m| m.name).unwrap_or(id));
+        }
+        s += "\n";
+        for p in past.iter().chain([pm]) {
+            s += &p.key;
+            for id in IDS {
+                s += "｜";
+                s += &ok(p, id).map(|v| show(id, v)).unwrap_or_else(|| "—".into());
+            }
+            s += "\n";
+        }
+    }
+    s + "\n"
 }
 
 pub fn material_head(
@@ -957,8 +1024,8 @@ const WEEKDAY_COLS: [(&str, f64); 9] = [
     ("phone.total_sec", 1800.0),
     ("phone.pickups", 15.0),
     ("phone.night_pickups", 3.0),
-    ("body.sleep_sec", 1800.0),
-    ("body.steps", 2000.0),
+    ("body.sleep_sec", 5400.0),
+    ("body.steps", 4000.0),
 ];
 const WD: [&str; 7] = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"];
 
@@ -1000,7 +1067,13 @@ fn compare_group(
         .iter()
         .filter(|x| if gap > 0.0 { **x > mid } else { **x < mid })
         .count();
-    if (same as f64) < a.len() as f64 * 2.0 / 3.0 {
+    // 睡眠、步数每天起伏大，星期几之间碰巧差一点很常见：至少 3 天、差四成、天天同向才算
+    let body = id.starts_with("body.");
+    if body && (a.len() < 3 || same < a.len() || gap.abs() < 0.4 * ma.abs().max(mb.abs())) {
+        return None;
+    }
+    // 只有三天时要三天都同向，多了允许三分之一例外
+    if (a.len() == 3 && same < 3) || (same as f64) < a.len() as f64 * 2.0 / 3.0 {
         return None;
     }
     const SIDE: [&str; 4] = ["晚于", "早于", "高于", "低于"];
@@ -1042,6 +1115,10 @@ pub fn weekday_patterns(days: &BTreeMap<NaiveDate, DayMetrics>) -> Vec<String> {
         }
         for (i, n) in WD.iter().enumerate() {
             let (a, b) = split(&|w| w == i);
+            // 两个周六碰巧一样算不上规律
+            if a.len() < 3 {
+                continue;
+            }
             if let Some(x) = compare_group(id, min_gap, n, "其余日子", &a, &b) {
                 found.push(x);
             }
@@ -1164,7 +1241,7 @@ macro_rules! line_guide {
     () => {
         "
 
-一句话画像的写法：两句，各 20 字以内。第一句是身份「一个……的人」：从观察里挑最能认出这个人的一个行为，写成具体的场景（什么时候、在哪、做什么），让人想截图发给朋友；第二句写这期最大的一个变化。不是读数汇总，最多带一个数，时长写成小时；不用统计腔（部分、较、更容易、出现、均值、基线、程序）；不带类型标签，不用贬义词。不拿「周三比周一多走一点」这种星期几之间的小差别当身份，也不写「记步数的人」这种只说明有数据的话；这期只有睡眠、步数这一两类数据时，身份写作息和活动量的整体样子（几点睡、睡多久、一天走多少），差别不明显就写稳定。下面是虚构的人，只学写法，不要照抄：
+一句话画像的写法：两句，各 20 字以内。第一句是身份「一个……的人」：从观察里挑最能认出这个人的一个行为，写成具体的场景（什么时候、在哪、做什么），让人想截图发给朋友；第二句写这期最大的一个变化。不是读数汇总，最多带一个数，时长写成小时；不用统计腔（部分、较、更容易、出现、均值、基线、程序）；不带类型标签，不用贬义词。只有睡眠、步数时，写作息、活动量和长期的变化；不拿星期几做文章，除非差异大到一眼能看出来；也不写「记步数的人」这种只说明有数据的话。下面是虚构的人，只学写法，不要照抄：
 - 好：「一个白天开会、夜里才开始写自己代码的人。这周夜里写得更久，周末也没停。」
   坏：「你本周电脑 7.2 小时，整段专注 2.3 段，入睡 00:40，比上周晚。」（读数汇总，看不到人）
 - 好：「一个用走路换心情的人：走满一万步的那天，晚上就不怎么拿手机。这个月走路的天数翻了一倍。」
@@ -1860,9 +1937,55 @@ mod tests {
         assert!(p.iter().any(|x| x.starts_with("周六｜focus.deep_blocks")), "{p:?}");
         // 电脑时长每天一样：不算规律
         assert!(!p.iter().any(|x| x.contains("time.computer_sec")), "{p:?}");
+        // 只有两个周六：不算规律
+        let two: BTreeMap<_, _> = days.clone().into_iter().take(14).collect();
+        assert!(!weekday_patterns(&two).iter().any(|x| x.starts_with("周六")));
         // 只有一周：每个星期几只有一天，不比
         let week: BTreeMap<_, _> = days.into_iter().take(7).collect();
         assert!(!weekday_patterns(&week).iter().any(|x| x.starts_with("周六")));
+    }
+
+    /// 步数、睡眠：星期几差一点不算，天天差一大截才算
+    #[test]
+    fn weekday_patterns_need_a_big_gap_for_body() {
+        let start = NaiveDate::from_ymd_opt(2026, 3, 2).unwrap(); // 周一
+        let month = |wed: f64| -> BTreeMap<NaiveDate, DayMetrics> {
+            (0..28)
+                .map(|k| {
+                    let d = start + chrono::Duration::days(k);
+                    let mut m = day(&d.to_string(), 1395.0, 20000.0);
+                    let steps = if d.weekday().num_days_from_monday() == 2 { wed } else { 5000.0 + (k % 3) as f64 * 200.0 };
+                    m.values.insert("body.steps".into(), Some(steps));
+                    (d, m)
+                })
+                .collect()
+        };
+        let has = |p: Vec<String>| p.iter().any(|x| x.starts_with("周三｜body.steps"));
+        assert!(!has(weekday_patterns(&month(7600.0))));
+        assert!(has(weekday_patterns(&month(14000.0))));
+    }
+
+    #[test]
+    fn unbacked_weekday_words_are_caught() {
+        let pats = vec!["周六｜body.steps …".to_string()];
+        assert!(unbacked_weekday("你周三走得比其他日子多", &pats));
+        assert!(unbacked_weekday("周末睡得久", &pats));
+        assert!(!unbacked_weekday("周六常走两万步", &pats));
+        assert!(!unbacked_weekday("这月入睡比上月早一小时，四周都这样", &pats));
+    }
+
+    /// 虚构：只有睡眠和步数，材料里带往前几期；有电脑数据就不加这一节
+    #[test]
+    fn health_note_only_without_computer_and_phone() {
+        let r = |v: f64| crate::period::Reading { status: "ok".into(), value: Some(v), ..Default::default() };
+        let mut a = pm();
+        a.readings = [("body.steps".to_string(), r(5200.0))].into();
+        let mut b = a.clone();
+        b.key = "2026-02".into();
+        let s = health_note(&a, &[b]);
+        assert!(s.contains("只有苹果健康") && s.contains("2026-02｜"), "{s}");
+        a.readings.insert("time.computer_sec".into(), r(3600.0));
+        assert_eq!(health_note(&a, &[]), "");
     }
 
     #[test]

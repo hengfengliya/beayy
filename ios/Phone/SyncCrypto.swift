@@ -17,10 +17,10 @@ enum SyncCrypto {
 
     /// 主密码＋盐（hex）→ (登录校验值 hex, 包钥)
     static func derive(password: String, saltHex: String) throws -> (auth: String, wrap: Data) {
-        guard let salt = unhex(saltHex), salt.count == sodium.pwHash.SaltBytes else { throw Failure(tr("服务器给的盐不对")) }
+        guard let salt = unhex(saltHex), salt.count == sodium.pwHash.SaltBytes else { throw Failure(tr("主密码没能处理（服务器给的参数不对），再试一次")) }
         guard let master = sodium.pwHash.hash(outputLength: 32, passwd: Array(password.utf8), salt: Array(salt),
                                               opsLimit: 3, memLimit: 64 * 1024 * 1024, alg: .Argon2ID13)
-        else { throw Failure(tr("主密码派生失败（内存不够？）")) }
+        else { throw Failure(tr("主密码没能处理，可能内存不够：重启 app 再试")) }
         let ikm = SymmetricKey(data: master)
         let auth = HKDF<SHA256>.deriveKey(inputKeyMaterial: ikm, info: Data("beayy auth".utf8), outputByteCount: 32)
         let wrap = HKDF<SHA256>.deriveKey(inputKeyMaterial: ikm, info: Data("beayy wrap".utf8), outputByteCount: 32)

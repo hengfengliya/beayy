@@ -6,7 +6,7 @@ const $ = (id) => document.getElementById(id);
 
 const EN = {
   "安装": "Install", "安装到": "Install to", "更改": "Change", "正在安装": "Installing", "安装完成": "Installed",
-  "桌面快捷方式": "Desktop shortcut", "开机自动启动": "Open at login", "登录电脑后自动开始记录": "Start recording when you log in",
+  "桌面快捷方式": "Desktop shortcut", "登录时自动启动": "Open at login", "登录电脑后自动开始记录": "Start recording when you log in",
   "完成": "Done", "打开 Beayy": "Open Beayy", "没装上": "Couldn't install", "重试": "Try again", "最小化": "Minimize", "关闭": "Close",
 };
 const en = !/^zh/i.test(navigator.language || "zh");

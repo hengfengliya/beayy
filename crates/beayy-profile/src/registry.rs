@@ -145,7 +145,7 @@ pub const METRICS: &[Metric] = &[
     m(
         "time.tagged_ratio",
         Time,
-        "有项目标签的占比",
+        "标了类型和项目的占比",
         "摘要标了类型和项目的秒数 ÷ 在电脑前的秒数",
         CS,
         3,
@@ -176,7 +176,7 @@ pub const METRICS: &[Metric] = &[
         "time.focus_gap",
         Time,
         "重点和实际投入的差",
-        "「方向」里写的重点 vs 实际项目占比。方向还没有「重点」这一项，先记缺",
+        "写下的重点 vs 实际项目占比。还没有地方写重点，先记缺",
         &["direction"],
         3,
         "ratio",
@@ -266,7 +266,7 @@ pub const METRICS: &[Metric] = &[
     m(
         "rhythm.past_midnight_share",
         Rhythm,
-        "过了 0 点才停的天",
+        "过了 0 点才停的天数占比",
         "最后用电脑手机过了 0 点的天数占比",
         CP,
         5,
@@ -327,8 +327,8 @@ pub const METRICS: &[Metric] = &[
     m(
         "focus.longest_block_max",
         Focus,
-        "最长连续块（这期最长）",
-        "这期里最长的一块",
+        "本期最长一段专注",
+        "整段专注里最长的一段",
         CS,
         1,
         "min",
@@ -347,7 +347,7 @@ pub const METRICS: &[Metric] = &[
     m(
         "focus.switches_per_hour",
         Focus,
-        "每小时切换次数",
+        "切换 app",
         "切换 app 次数 ÷ 在电脑前的小时数",
         C,
         3,
@@ -367,7 +367,7 @@ pub const METRICS: &[Metric] = &[
     m(
         "focus.peak_hour",
         Focus,
-        "效率最高的时段",
+        "最专注的一小时",
         "整段专注分钟最多的那个小时",
         CS,
         3,
@@ -500,7 +500,7 @@ pub const METRICS: &[Metric] = &[
     m(
         "rules.streak_kept",
         Integrity,
-        "连续守住",
+        "最长连续守住",
         "规矩全部守住的最长连续天数",
         R,
         1,
@@ -510,7 +510,7 @@ pub const METRICS: &[Metric] = &[
     m(
         "rules.streak_broken",
         Integrity,
-        "连续破戒",
+        "最长连续没守住",
         "有规矩没守住的最长连续天数",
         R,
         1,

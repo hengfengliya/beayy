@@ -20,6 +20,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from fastapi import APIRouter, Request
@@ -233,7 +234,7 @@ def signup_gate(request: Request, invited: bool) -> str | None:
     if disk_free() < MIN_FREE:
         return "服务器存储快满了，暂停注册。可以先不登录（记录都在本机），或者自己部署服务端"
     if MAX_USERS and users_count() >= MAX_USERS:
-        return "注册名额满了。可以先不登录（记录都在本机），或者在「设置 → 连接 → 同步方式」里选同步文件夹"
+        return "注册名额满了。可以先不登录（记录都在本机），或者在「设置 → 数据 → 同步」里选同步文件夹"
     day = time.strftime("%Y-%m-%d")
     for k in [k for k in _SIGNUPS if k != day]:
         del _SIGNUPS[k]
@@ -338,6 +339,37 @@ def add_usage(user: str, service: str, n: float):
     c.close()
 
 
+def portrait_cap(c: sqlite3.Connection, user: str) -> int:
+    """画像每月上限：给这个账号单独设过、还没过期的用它，不然用全局的"""
+    r = c.execute("SELECT tokens FROM portrait_caps WHERE user = ? AND (until = 0 OR until > ?)", (user, now_ms())).fetchone()
+    return r["tokens"] if r else PORTRAIT_CAP
+
+
+def past_period(key, today: date | None = None) -> bool | None:
+    """这一期算不算历史：比「刚过完的那一期」还早的算（本期和刚过完的是按时出的）。key 写 2026-W50、2026-12、2026；认不出给 None"""
+    d = today or datetime.now(timezone(timedelta(hours=8))).date()
+    try:
+        if m := re.fullmatch(r"(\d{4})-W(\d{2})", str(key)):
+            last = d - timedelta(days=d.weekday() + 7)
+            return date.fromisocalendar(int(m[1]), int(m[2]), 1) < last
+        if m := re.fullmatch(r"(\d{4})-(\d{2})", str(key)):
+            return date(int(m[1]), int(m[2]), 1) < (d.replace(day=1) - timedelta(days=1)).replace(day=1)
+        if m := re.fullmatch(r"\d{4}", str(key)):
+            return int(m[0]) < d.year - 1
+    except ValueError:
+        pass
+    return None
+
+
+def service_of(b: dict) -> str:
+    """这次请求记在哪一项。画像带了 period 的按期判断：历史期走补历史的一次性额度，别的走每月上限；没带的（旧客户端）按 kind"""
+    kind = b.get("kind")
+    if kind not in ("portrait", "portrait_backfill"):
+        return "llm"
+    past = past_period(b.get("period"))
+    return kind if past is None else "portrait_backfill" if past else "portrait"
+
+
 def estimate_tokens(b: dict) -> int:
     """一次请求大概要花多少 token（发出去之前估）：中文约 0.7 token／字、英文约 0.3；输出按 max_tokens，没给按 4000"""
     text = "".join(str(m.get("content") or "") for m in b.get("messages") or [] if isinstance(m, dict))
@@ -356,7 +388,7 @@ def quota(user: str, service: str, need: int = 0) -> dict:
         if u["llm_plan"] == "stopped":
             return {"error": "这个账号的官方服务已停用", "status": 403}
         if u["llm_until"] and now_ms() > u["llm_until"]:
-            return {"error": "官方服务试用已结束：在设置 → AI → 模型里改用自己的", "status": 403}
+            return {"error": "官方服务试用已结束。要接着用模型，到设置 → AI → 模型 换成自己的模型", "status": 403}
         # 画像：开通了官方模型就能用，不占模型额度，只看防滥用上限；补历史看一次性额度（所有月份加起来）
         if service == "portrait_backfill":
             if (u["llm_quota"] or 0) < 0:
@@ -372,9 +404,10 @@ def quota(user: str, service: str, need: int = 0) -> dict:
             return {"error": f"这个账号没开通官方{SERVICE_NAMES['llm' if portrait else service]}：联系管理员开通，或在设置里改用自己的", "status": 403}
         if portrait:
             # 防滥用上限：连这次估的一起算，超了就不发（不等下一次才拦）
-            if PORTRAIT_CAP and used + need > PORTRAIT_CAP:
+            cap = portrait_cap(c, user)
+            if cap and used + need > cap:
                 return {"error": "本月画像生成次数太多了，下个月 1 号恢复", "status": 429}
-            return {"plan": u["llm_plan"], "used": used, "quota": PORTRAIT_CAP}
+            return {"plan": u["llm_plan"], "used": used, "quota": cap}
         if q > 0 and used >= q:
             return {"error": f"本月官方{SERVICE_NAMES[service]}额度用完了，下个月 1 号恢复", "status": 429}
         return {"plan": u["llm_plan"], "used": used, "quota": q}
@@ -390,7 +423,7 @@ def services(c: sqlite3.Connection, user: str) -> dict:
     # until：试用到哪一刻（毫秒），不限期的没有这个键
     until = {"until": u["llm_until"]} if u and u["llm_until"] else {}
     return {"plan": (u["llm_plan"] if u else None) or None, "month": month(), **until, "llm": one("llm"), "asr": one("asr"), "map": one("map"),
-            "portrait": {"used": used.get("portrait", 0), "quota": PORTRAIT_CAP}}
+            "portrait": {"used": used.get("portrait", 0), "quota": portrait_cap(c, user)}}
 
 
 def ticket(user: str, kind: str) -> tuple[str, int]:
@@ -761,7 +794,7 @@ async def llm(request: Request):
         return json_resp({"error": "服务器没配官方模型"}, 503)
     b = await body_json(request)
     # 客户端带 kind＝这次干什么用（新版才带；旧版不带，照常算模型额度）。画像单独记账、可以单配模型
-    service = b.get("kind") if b.get("kind") in ("portrait", "portrait_backfill") else "llm"
+    service = service_of(b)
     if not isinstance(b.get("messages"), list) or not b["messages"]:
         return json_resp({"error": "缺 messages"}, 400)
     q = quota(who["user"], service, estimate_tokens(b) if service != "llm" else 0)
@@ -823,7 +856,7 @@ async def profile(request: Request):
     name = str(b.get("name") or "").strip()[:40]
     avatar = None if b.get("avatar") is None else str(b["avatar"])
     if avatar and (not avatar.startswith("data:image/") or len(avatar) > 300000):
-        return json_resp({"error": "头像要是图片，且不超过 300KB"}, 400)
+        return json_resp({"error": "头像请选不超过 300 KB 的图片"}, 400)
     now = now_ms()
     c = db()
     c.execute("UPDATE users SET display_name = ?, avatar = ?, profile_updated = ? WHERE user = ?", (name or None, avatar, now, who["user"]))

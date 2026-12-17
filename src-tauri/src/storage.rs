@@ -30,12 +30,12 @@ fn local(root: &Path) -> Value {
         "path": root.to_string_lossy(),
         "total": total,
         "items": [
-            row("computer", "电脑记录", *cats.get("computer").unwrap_or(&0), "长期"),
-            row("summaries", "10 分钟摘要", summaries, "长期"),
-            row("phone", "手机使用、停留点和健康", *cats.get("phone").unwrap_or(&0), "长期"),
-            row("watch", "对话转写", *cats.get("watch").unwrap_or(&0), "长期"),
-            row("places", "地点缓存", places, "长期"),
-            row("other", "其他", total.saturating_sub(known), "长期"),
+            row("computer", "电脑记录", *cats.get("computer").unwrap_or(&0), "一直留着"),
+            row("summaries", "10 分钟摘要", summaries, "一直留着"),
+            row("phone", "手机使用、停留点和健康", *cats.get("phone").unwrap_or(&0), "一直留着"),
+            row("watch", "对话转写", *cats.get("watch").unwrap_or(&0), "一直留着"),
+            row("places", "地点缓存", places, "一直留着"),
+            row("other", "其他", total.saturating_sub(known), "一直留着"),
         ],
     })
 }
@@ -43,7 +43,7 @@ fn local(root: &Path) -> Value {
 /// 同步服务（官方的在 hk2，2026-10-29 从 Cloudflare 搬过去）：按种类合计
 fn cloud(root: &Path) -> Value {
     if beayy_sync::load(root).is_none() {
-        return json!({"error": "没登录账号，没有存到同步服务"});
+        return json!({"error": "没登录账号，Beayy 服务上没有存东西"});
     }
     let u = match beayy_sync::usage(root) {
         Ok(u) => u,
@@ -57,16 +57,16 @@ fn cloud(root: &Path) -> Value {
         e.1 += it["bytes"].as_u64().unwrap_or(0);
         e.2 = e.2.min(it["oldest"].as_i64().unwrap_or(i64::MAX));
     }
-    let keep_audio = format!("转写完 {} 天后删，没转的最多 {max_days} 天", beayy_remote::cloud::AUDIO_KEEP_DAYS);
+    let keep_audio = format!("转写完留 {} 天；没转写的最多留 {max_days} 天", beayy_remote::cloud::AUDIO_KEEP_DAYS);
     let names = [
-        ("segment", "电脑和手机记录", "长期"),
-        ("summary", "10 分钟摘要", "长期"),
-        ("daily", "日、周、月总结", "长期"),
+        ("segment", "电脑和手机记录", "一直留着"),
+        ("summary", "10 分钟摘要", "一直留着"),
+        ("daily", "日、周、月总结", "一直留着"),
         ("audio", "录音", keep_audio.as_str()),
-        ("transcript", "对话转写", "长期"),
-        ("places", "停留点", "长期"),
-        ("health", "苹果健康", "长期"),
-        ("account", "账号设置和声纹", "长期"),
+        ("transcript", "对话转写", "一直留着"),
+        ("places", "停留点", "一直留着"),
+        ("health", "苹果健康", "一直留着"),
+        ("account", "账号设置和声纹", "一直留着"),
     ];
     let items: Vec<Value> = names
         .iter()
@@ -83,10 +83,10 @@ fn cloud(root: &Path) -> Value {
 fn transcribe(root: &Path) -> Value {
     let server = beayy_remote::cloud::transcribe_server();
     if beayy_sync::load(root).is_none() {
-        return json!({"server": server, "error": "没登录账号，转写服务认不出你"});
+        return json!({"server": server, "error": "登录账号后才能转写"});
     }
     match beayy_remote::cloud::transcribe_usage(root) {
-        Ok(v) => json!({"server": server, "jobs": v["jobs"], "bytes": v["bytes"], "keep": "音频转完就删，结果取走就删，没取走的最多 7 天"}),
+        Ok(v) => json!({"server": server, "jobs": v["jobs"], "bytes": v["bytes"], "keep": "录音转写完就删；文字取走就删，没取走最多留 7 天"}),
         Err(e) => json!({"server": server, "error": e}),
     }
 }
@@ -95,7 +95,7 @@ fn transcribe(root: &Path) -> Value {
 pub async fn storage_stats() -> Value {
     let root = data_root();
     let repo = crate::data::read_settings_raw().get("repo_path").and_then(|v| v.as_str()).map(|s| s.replace('~', &std::env::var("HOME").unwrap_or_default()));
-    let repo = repo.filter(|r| Path::new(r).join("raw").is_dir()).map(|r| json!({"path": r, "bytes": dir_size(&Path::new(&r).join("raw")), "keep": "长期（git 历史）"}));
+    let repo = repo.filter(|r| Path::new(r).join("raw").is_dir()).map(|r| json!({"path": r, "bytes": dir_size(&Path::new(&r).join("raw")), "keep": "一直留着（git 历史）"}));
     json!({
         "local": local(&root),
         "cloud": cloud(&root),

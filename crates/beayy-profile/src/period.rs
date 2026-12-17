@@ -75,6 +75,11 @@ impl Period {
         Period::of(self.kind, self.start - Duration::days(1))
     }
 
+    /// 算不算历史：比刚过完的那一期还早（和服务端 syncapi.past_period 同一个口径）
+    pub fn is_past(&self, today: NaiveDate) -> bool {
+        self.start < Period::of(self.kind, today).prev().start
+    }
+
     /// 认 2026-W50、2026-12、2026
     pub fn parse(s: &str) -> Option<Period> {
         if let Some((y, w)) = s.split_once("-W") {
@@ -527,6 +532,15 @@ mod tests {
 
     fn d(s: &str) -> NaiveDate {
         NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap()
+    }
+
+    #[test]
+    fn past_means_older_than_the_last_finished_period() {
+        let today = d("2026-12-17");
+        for (key, past) in [("2026-12", false), ("2026-11", false), ("2026-09", true), ("2025", false), ("2024", true), ("2026-W51", false), ("2026-W50", false), ("2026-W49", true)] {
+            assert_eq!(Period::parse(key).unwrap().is_past(today), past, "{key}");
+        }
+        assert!(!Period::parse("2026-W53").unwrap().is_past(d("2027-01-04")));
     }
 
     /// 手写的一天：只给几个数

@@ -21,11 +21,11 @@ curl http://127.0.0.1:8770/v2/health    # {"ok":true}
 
 然后在 Beayy（电脑）里：
 
-1. **设置 → 连接 → 同步服务器**，填这台服务的地址（要在登录前换；已登录的先在「账号」里退出）。
-2. 先在 **设置 → 连接 → 同步方式** 里选「自建服务器」填上地址，再到 **设置 → 账号 → 注册**，邀请码填 `.env` 里的 `BEAYY_INVITE`（开放注册的不用填）。其他设备用同一个邮箱和主密码登录。
-3. 要用转写或服务器上配的模型、地图：先给账号开通（见下面「开通账号」），再在 **设置 → 连接 → 转写服务** 填同一个地址。
+1. **设置 → 数据 → 同步** 选「Beayy 服务」，把服务器改成这台服务的地址（已登录的先退出）。
+2. 在同一处注册，邀请码填 `.env` 里的 `BEAYY_INVITE`（开放注册的不用填）。其他设备用同一个邮箱和主密码登录。
+3. 要用转写或服务器上配的模型、地图：先给账号开通（见下面「开通账号」），再在 **设置 → 手机与手表 → 录音转写** 填同一个地址。
 
-手机（iPhone）在登录界面填同样的同步服务器地址，登录后转写、地图的配置从电脑同步过去。
+iPhone 在登录界面填同样的服务器地址，登录后转写、地图的配置从电脑同步过去。
 
 ## 部署在哪
 
@@ -80,8 +80,8 @@ docker compose --profile tunnel up -d
 | `BEAYY_SIGNUP_PER_IP`、`BEAYY_SIGNUP_PER_DAY` | 同一 IP 每天最多注册几个（默认 3）、每天一共最多几个（默认 50） |
 | `BEAYY_TICKET_SECRET` | 转写、地图票据的签名密钥。不填自动生成，存在 `data/sync/ticket_secret` |
 | `BEAYY_LLM_GATEWAY`、`BEAYY_LLM_KEY`、`BEAYY_LLM_MODEL` | 服务器替开通的账号调模型（OpenAI 兼容接口）。不填的话客户端用自己配的模型 |
-| `BEAYY_PORTRAIT_TOKENS`、`BEAYY_PORTRAIT_MODEL` | 画像（客户端请求带 `kind: "portrait"`）不算进模型额度，单独记账：每账号每月上限（默认 200000，0＝不限）；画像可以单配模型，不填跟 `BEAYY_LLM_MODEL` |
-| `BEAYY_PORTRAIT_BACKFILL_TOKENS` | 补历史画像（`kind: "portrait_backfill"`）：每账号一次性额度，不按月清零，默认 500000，0＝不限；不占模型额度和画像的每月上限 |
+| `BEAYY_PORTRAIT_TOKENS`、`BEAYY_PORTRAIT_MODEL` | 画像（客户端请求带 `kind: "portrait"`）不算进模型额度，单独记账：每账号每月上限（默认 200000，0＝不限；单个账号可用 `admin.py portrait-cap <邮箱> <token> [到期日]` 另设）；画像可以单配模型，不填跟 `BEAYY_LLM_MODEL` |
+| `BEAYY_PORTRAIT_BACKFILL_TOKENS` | 补历史画像（请求带 `period`，比刚过完的那一期还早的都算；旧客户端看 `kind: "portrait_backfill"`）：每账号一次性额度，不按月清零，默认 500000，0＝不限；不占模型额度和画像的每月上限 |
 | `BEAYY_AMAP_KEY`、`BEAYY_AMAP_JS_KEY`、`BEAYY_AMAP_JS_CODE` | 服务器替开通的账号调高德地图 |
 | `BEAYY_HOTWORDS` | 转写热词：人名、项目名这类容易认错的，空格分隔 |
 | `BEAYY_BIND` | `127.0.0.1`（默认，只给本机和反向代理）或 `0.0.0.0`（局域网、Tailscale 直连） |

@@ -323,15 +323,15 @@ pub fn remote_devices(a: &Account) -> Result<Vec<Value>, String> {
 /// 主密码 → (登录校验值 hex, 包钥)。Argon2id m=64MB t=3 p=1，盐由服务器存（每个账号随机 16 字节）
 fn derive(password: &str, salt_hex: &str) -> Result<(String, [u8; 32]), String> {
     use argon2::{Algorithm, Argon2, Params, Version};
-    let salt = hex_decode(salt_hex).ok_or("盐不对")?;
+    let salt = hex_decode(salt_hex).ok_or("主密码没能处理（服务器给的参数不对），再试一次")?;
     let mut master = [0u8; 32];
     Argon2::new(Algorithm::Argon2id, Version::V0x13, Params::new(65536, 3, 1, Some(32)).map_err(|e| e.to_string())?)
         .hash_password_into(password.as_bytes(), &salt, &mut master)
         .map_err(|e| e.to_string())?;
     let hk = hkdf::Hkdf::<sha2::Sha256>::new(None, &master);
     let (mut auth, mut wrap) = ([0u8; 32], [0u8; 32]);
-    hk.expand(b"beayy auth", &mut auth).map_err(|_| "派生失败")?;
-    hk.expand(b"beayy wrap", &mut wrap).map_err(|_| "派生失败")?;
+    hk.expand(b"beayy auth", &mut auth).map_err(|_| "主密码没能处理，重启 app 再试")?;
+    hk.expand(b"beayy wrap", &mut wrap).map_err(|_| "主密码没能处理，重启 app 再试")?;
     Ok((hex_encode(&auth), wrap))
 }
 
@@ -1069,7 +1069,7 @@ fn write_vault(store: &Store, user: &str, key: &[u8; 32], password: &str) -> Res
 }
 
 fn read_vault(store: &Store) -> Result<Value, String> {
-    let b = store.read("vault.json")?.ok_or("这里还没开同步（没有 vault.json）；网盘、iCloud 还没同步下来的话，等一会儿再试")?;
+    let b = store.read("vault.json")?.ok_or("这个文件夹里没有 vault.json。别的设备开过同步的话，确认选的是同一个文件夹，等网盘或 iCloud 同步完再试")?;
     serde_json::from_slice(&b).map_err(|_| "vault.json 坏了".to_string())
 }
 

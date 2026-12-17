@@ -76,16 +76,16 @@ def ticket_user(authorization: str | None, kind: str = "asr") -> str:
     payload, _, sig = authorization[7:].strip().partition(".")
     want = b64url(hmac.new(TICKET_SECRET.encode(), payload.encode(), hashlib.sha256).digest())
     if not hmac.compare_digest(sig, want):
-        raise HTTPException(401, "票据不对")
+        raise HTTPException(401, "登录状态不对，到设置 → 数据 重新登录")
     try:
         d = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
         user, exp = str(d["u"]), float(d["exp"])
     except (ValueError, KeyError, TypeError):
-        raise HTTPException(401, "票据坏了")
+        raise HTTPException(401, "登录状态不对，到设置 → 数据 重新登录")
     if exp < time.time():
-        raise HTTPException(401, "票据过期了")
+        raise HTTPException(401, "登录状态过期了，稍后会自动再试")
     if not USER.match(user):
-        raise HTTPException(401, "票据坏了")
+        raise HTTPException(401, "登录状态不对，到设置 → 数据 重新登录")
     if (d.get("k") or "asr") != kind:
         raise HTTPException(401, "票据不是给这项服务的")
     return user

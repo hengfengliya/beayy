@@ -54,6 +54,11 @@ CREATE TABLE IF NOT EXISTS quotas (     -- v7：单个账号另设的同步空�
   user TEXT PRIMARY KEY,
   storage INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS portrait_caps (  -- v9：单个账号另设的画像每月上限（token，0＝不限），到 until（毫秒）为止；没有这一行或过期了用 BEAYY_PORTRAIT_TOKENS
+  user TEXT PRIMARY KEY,
+  tokens INTEGER NOT NULL,
+  until INTEGER NOT NULL DEFAULT 0   -- 0＝不限期
+);
 CREATE TABLE IF NOT EXISTS usage_daily (  -- v8：用量按天（UTC 日），看走势用；额度仍按 usage 的月合计
   user TEXT NOT NULL,
   day TEXT NOT NULL,             -- YYYY-MM-DD

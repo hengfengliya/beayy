@@ -4,11 +4,13 @@
   python admin.py open <邮箱> [模型 token] [转写分钟] [地图次数]   开通（不限期），上限默认 0＝不限，-1＝这一项不开
   python admin.py trial <邮箱> <天>                         试用期改成从现在起这么多天（0＝不限期）；没开通的按新账号的额度开通
   python admin.py stop <邮箱>                              停用
+  python admin.py portrait-cap <邮箱> <token|default> [到期日]   画像每月上限：0＝不限，default＝跟 BEAYY_PORTRAIT_TOKENS；到期日 YYYY-MM-DD（当天还算，UTC），不写＝不限期
   python admin.py storage <邮箱> <MB|default>               同步空间上限：0＝不限，default＝跟 BEAYY_USER_QUOTA_MB
 Docker 里：docker compose exec -u beayy beayy-server python admin.py list
 """
 import json
 import sys
+from datetime import datetime, timedelta, timezone
 
 import syncapi
 
@@ -45,8 +47,20 @@ def set_storage(c, user: str, mb: float | None):
         c.execute("INSERT INTO quotas (user, storage) VALUES (?, ?) ON CONFLICT (user) DO UPDATE SET storage = excluded.storage", (user, int(mb * syncapi.MB)))
 
 
+def set_portrait_cap(c, user: str, tokens: int | None, day: str | None = None):
+    """tokens：每月上限（0＝不限）；None＝删掉单独设的。day：到期日，当天还算，过了自动回到全局上限"""
+    if tokens is None:
+        c.execute("DELETE FROM portrait_caps WHERE user = ?", (user,))
+        return
+    if tokens < 0:
+        raise ValueError("上限不能是负数")
+    until = int((datetime.strptime(day, "%Y-%m-%d").replace(tzinfo=timezone.utc) + timedelta(days=1)).timestamp() * 1000) if day else 0
+    c.execute("INSERT INTO portrait_caps (user, tokens, until) VALUES (?, ?, ?) ON CONFLICT (user) DO UPDATE SET tokens = excluded.tokens, until = excluded.until",
+              (user, tokens, until))
+
+
 def main(a: list[str]) -> int:
-    if not a or a[0] not in ("list", "open", "stop", "storage", "trial"):
+    if not a or a[0] not in ("list", "open", "stop", "storage", "trial", "portrait-cap"):
         print(__doc__)
         return 2
     syncapi.init()
@@ -74,6 +88,14 @@ def main(a: list[str]) -> int:
             print("上限写 MB 数（0＝不限）或 default")
             return 2
         print("改好了")
+        return 0
+    if a[0] == "portrait-cap":
+        try:
+            set_portrait_cap(c, row["user"], None if a[2] == "default" else int(a[2]), a[3] if len(a) > 3 else None)
+        except (IndexError, ValueError):
+            print("写 token 数（0＝不限）或 default，到期日写 YYYY-MM-DD")
+            return 2
+        print(f"改好了，现在每月上限 {syncapi.portrait_cap(c, row['user'])}")
         return 0
     if a[0] == "trial":
         try:

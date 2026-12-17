@@ -53,7 +53,8 @@ pub fn day_input(date: NaiveDate) -> Option<bp::DayInput> {
         computer,
         segments: day["segments"].as_array().cloned().unwrap_or_default(),
         work: opt(&day["work"]),
-        phone: opt(&day["phone"]),
+        // 手机有记录以前的日子是缺数据，不是用了 0 分钟
+        phone: opt(&day["phone"]).filter(|_| crate::data::phone_first_day().is_some_and(|d| date >= d)),
         health: opt(&day["health"]),
         places: opt(&day["places"]),
         speech: opt(&day["speech"]),
@@ -173,6 +174,8 @@ struct Prepared {
     prev: Vec<Portrait>,
     feedback: Vec<pt::Feedback>,
     bigfive: bp::bigfive::BigFive,
+    /// 只有健康数据时加在材料最前面的一节，别的时候是空的
+    note: String,
     user: String,
     tokens: usize,
 }
@@ -201,8 +204,15 @@ fn prepare(key: &str) -> Result<Prepared, String> {
     let quiz = pt::load_quiz(&root);
     let bigfive = bp::bigfive::view(&pm.readings, quiz.as_ref());
     let refs: Vec<&Portrait> = prev.iter().collect();
-    let (user, tokens) = pt::material(&pm, &days, &texts, &refs, &feedback, &bigfive);
-    Ok(Prepared { p, pm, days, texts, prev, feedback, bigfive, user, tokens })
+    let (text, n) = pt::material(&pm, &days, &texts, &refs, &feedback, &bigfive);
+    let mut past: Vec<bp::PeriodMetrics> = std::iter::successors(Some(p.prev()), |x| Some(x.prev()))
+        .take(6)
+        .filter_map(|x| bp::store::read_period(&root, &x.key))
+        .collect();
+    past.reverse();
+    let note = pt::health_note(&pm, &past);
+    let (user, tokens) = (format!("{note}{text}"), n + pt::est_tokens(&note));
+    Ok(Prepared { p, pm, days, texts, prev, feedback, bigfive, note, user, tokens })
 }
 
 /// 调试：打印一期给模型的材料（不调模型）
@@ -213,17 +223,18 @@ pub fn material_of(key: &str) -> Result<String, String> {
 （约 {} token）", x.user, x.tokens))
 }
 
-/// 出一期的画像：拼材料、问模型、校验、存一版新的
+/// 出一期的画像：拼材料、问模型、校验、存一版新的。重写历史期算补历史，不占每月上限
 pub fn generate(key: &str) -> Result<Portrait, String> {
-    generate_as(key, "portrait")
+    let past = bp::Period::parse(key).is_some_and(|p| p.is_past(Local::now().date_naive()));
+    generate_as(key, if past { "portrait_backfill" } else { "portrait" })
 }
 
 /// kind：portrait（按时出、手动出）或 portrait_backfill（补历史，单独记账）
 fn generate_as(key: &str, kind: &str) -> Result<Portrait, String> {
-    let Prepared { p, pm, days, texts, prev, feedback, bigfive, user, tokens } = prepare(key)?;
+    let Prepared { p, pm, days, texts, prev, feedback, bigfive, note, user, tokens } = prepare(key)?;
     let root = beayy_core::data_root();
     let p1 = p.prev();
-    let sm = beayy_summary::Summarizer::new(beayy_core::default_root());
+    let sm = beayy_summary::Summarizer::new(beayy_core::default_root()).for_period(&p.key);
     let lang = sm.out_lang().to_string();
     let system = if lang == "en" { format!("{}\n{}", pt::PROMPT, pt::EN_PROMPT) } else { pt::PROMPT.to_string() };
     let t0 = Utc::now();
@@ -235,7 +246,7 @@ fn generate_as(key: &str, kind: &str) -> Result<Portrait, String> {
     let (observations, mut dropped) = pt::settle(obs, &cx, direct, &feedback);
     // 自审：再问一次，例子撑不撑得住、有没有反例；没答上来就照原样
     let refs: Vec<&Portrait> = prev.iter().collect();
-    let head = pt::material_head(&pm, &days, &refs, &feedback, &bigfive);
+    let head = format!("{note}{}", pt::material_head(&pm, &days, &refs, &feedback, &bigfive));
     let mut review_system = pt::REVIEW_PROMPT.to_string();
     if lang == "en" {
         review_system += "\n输出语言：英文。line 和 text 用英文写，对用户用 you。";
@@ -386,17 +397,26 @@ fn run_one(p: &bp::Period, kind: &str, st: &mut Value) -> Result<Portrait, Strin
     r
 }
 
-/// 指标从最早有记录的那天算起（装 Beayy 以前的健康、手机记录也算）；最早那天变了才重算
+/// 指标的算法变了就加 1，让老数据重算一遍。2：手机有记录以前的日子算缺数据，不算 0
+const HISTORY_V: u64 = 2;
+
+/// 从 first（YYYY-MM-DD）起的指标算过了没有。两年的窗口每天往后挪，已经算得更早就不用再算
+fn history_ready(st: &Value, first: &str) -> bool {
+    st["_history_v"].as_u64() == Some(HISTORY_V) && st["_history_from"].as_str().is_some_and(|from| from <= first)
+}
+
+/// 指标从最早有记录的那天算起（装 Beayy 以前的健康、手机记录也算）；多出更早的记录、或算法变了才重算
 fn ensure_history(st: &mut Value) {
     let Some(first) = first_day() else { return };
     let first = first.max(Local::now().date_naive() - chrono::Duration::days(HISTORY_DAYS));
     let key = first.to_string();
-    if st["_history_from"].as_str() == Some(key.as_str()) {
+    if history_ready(st, &key) {
         return;
     }
     match rebuild(Some(first)) {
         Ok(_) => {
             st["_history_from"] = json!(key);
+            st["_history_v"] = json!(HISTORY_V);
             write_state(st);
         }
         Err(e) => portrait_log(&format!("补算指标没做成：{e}")),
@@ -663,4 +683,19 @@ pub fn save_share_image(name: String, png: String) -> Result<String, String> {
     std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
     let _ = std::process::Command::new("open").arg("-R").arg(&path).spawn();
     Ok(path.to_string_lossy().into_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn history_is_not_rebuilt_as_the_window_moves() {
+        let st = json!({"_history_from": "2024-03-01", "_history_v": HISTORY_V});
+        assert!(history_ready(&st, "2024-03-01"));
+        assert!(history_ready(&st, "2024-03-02")); // 窗口往后挪一天
+        assert!(!history_ready(&st, "2023-12-01")); // 多出更早的记录
+        assert!(!history_ready(&json!({"_history_from": "2024-03-01"}), "2024-03-02")); // 旧算法
+        assert!(!history_ready(&json!({}), "2024-03-01"));
+    }
 }

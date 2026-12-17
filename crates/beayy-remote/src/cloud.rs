@@ -209,7 +209,7 @@ pub fn round(relay: &mut Relay, root: &Path, budget: Duration) -> Result<CloudNo
                         note.health += 1;
                         health.insert(k, json!(up));
                     }
-                    Err(e) => note.errors.push(format!("存健康 {day}：{e}")),
+                    Err(e) => note.errors.push(format!("健康 {day} 没存成：{e}")),
                 }
             }
             Ok(None) => {}
@@ -281,7 +281,7 @@ pub fn round(relay: &mut Relay, root: &Path, budget: Duration) -> Result<CloudNo
                         note.deleted += 1;
                         audio.remove(&k);
                     }
-                    Err(e) => note.errors.push(format!("删录音 {seg}：{e}")),
+                    Err(e) => note.errors.push(format!("录音 {seg} 没删成：{e}")),
                 }
             }
             continue;
@@ -401,7 +401,7 @@ fn speakers_path(root: &Path, day: &str) -> PathBuf {
 
 /// 交一段转写、等结果、写事件、传 transcript 块；返回新写的事件条数
 fn transcribe_one(root: &Path, relay: &mut Relay, ticket: &mut Ticket, device: &str, seg: &str, me: Option<&str>) -> Result<usize, String> {
-    let b = beayy_sync::get_named(root, device, &format!("audio.{seg}"))?.ok_or("同步服务上没有这段录音了")?;
+    let b = beayy_sync::get_named(root, device, &format!("audio.{seg}"))?.ok_or("Beayy 服务上没有这段录音了")?;
     let cut = b.iter().position(|&c| c == b'\n').ok_or("录音块格式不对：缺元数据")?;
     let meta: Value = serde_json::from_slice(&b[..cut]).map_err(|_| "录音块格式不对：元数据不是 JSON")?;
     let audio = &b[cut + 1..];

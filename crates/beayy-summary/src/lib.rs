@@ -110,6 +110,8 @@ pub struct Summarizer {
     pub root: PathBuf,
     /// 设置页预览用：还没存的「摘要关注点」「总结写法」和它们的自定义段草稿，盖过 settings.json 里的
     drafts: HashMap<&'static str, Value>,
+    /// 画像是哪一期（2026-W50、2026-12、2026）：官方服务按它分清按时出的和补历史的
+    period: Option<String>,
 }
 
 fn seg_start(name: &str) -> DateTime<Utc> {
@@ -233,7 +235,12 @@ fn py_round(x: f64) -> i64 {
 
 impl Summarizer {
     pub fn new(root: PathBuf) -> Self {
-        Summarizer { root, drafts: HashMap::new() }
+        Summarizer { root, drafts: HashMap::new(), period: None }
+    }
+
+    pub fn for_period(mut self, key: &str) -> Self {
+        self.period = Some(key.to_string());
+        self
     }
 
     /// 用没存的草稿问模型（设置页预览）：key 是 summary_focus、summary_style（文字）或 summary_focus_section、summary_style_section（{title, ask}）
@@ -915,7 +922,7 @@ impl Summarizer {
             beayy_sync::official_llm(&beayy_core::data_root()).ok_or("用官方模型要先登录 Beayy 账号：设置 → AI → 模型")?
         } else {
             if model.is_empty() {
-                return Err("还没设模型：到设置 → 连接 → 模型 里填".into());
+                return Err("还没设模型：到设置 → AI → 模型 里填".into());
             }
             (format!("{}/chat/completions", gateway.trim_end_matches('/')), format!("Bearer {}", api_key()?))
         };
@@ -931,6 +938,9 @@ impl Summarizer {
         // 官方服务按用途记账：画像不算进每月模型额度（旧服务端不认这个键，照常算）
         if official {
             body["kind"] = json!(kind);
+            if let Some(p) = &self.period {
+                body["period"] = json!(p);
+            }
         }
         let agent: ureq::Agent = beayy_sync::http_agent(ureq::Agent::config_builder()
             .proxy(None)
@@ -1387,7 +1397,7 @@ fn api_key_with_source() -> Result<(String, &'static str), String> {
             return Ok((k, "file"));
         }
     }
-    Err("还没有模型密钥：到设置 → 高级 里存一把".to_string())
+    Err("还没有模型密钥：到设置 → AI → 模型 里存一把".to_string())
 }
 
 /// 没有钥匙串的系统（Windows）上密钥存在数据目录里的这个文件，未加密（和同步账号的存法一样，标注未加固）

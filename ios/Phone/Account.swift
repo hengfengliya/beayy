@@ -38,7 +38,7 @@ struct ServiceError: LocalizedError {
 
 /// 请求出错写成人话：错在哪、会不会自己好。upload 为真时说会自动重传。
 /// service 是中文服务名（「同步服务」「转写服务」「WebDAV」），下面拿它比对，显示时才 tr
-func netErrorText(_ error: Error?, status: Int, service: String = "同步服务", upload: Bool = false) -> String {
+func netErrorText(_ error: Error?, status: Int, service: String = "Beayy 服务", upload: Bool = false) -> String {
     let v = ["service": tr(service), "later": upload ? tr("，稍后自动重传") : tr("，稍后再试")]
     if let e = error as? URLError {
         switch e.code {
@@ -50,11 +50,11 @@ func netErrorText(_ error: Error?, status: Int, service: String = "同步服务"
     if error != nil { return tr("{service}没连上{later}", v) }
     switch status {
     case 401, 403:
-        if service == "WebDAV" { return tr("WebDAV 不认用户名或密码（改过密码？）：到「我」退出再登录，不会自己好") }
-        return service == "同步服务" ? tr("同步服务不认这台手机的登录（在别处移除了，或改过主密码）：到「我」退出再登录，不会自己好")
-            : tr("{service}不认这台手机的票据{later}", v)
-    case 400: return tr("{service}说数据格式不对，这一条不会自己好，告诉凤梨", v)
-    case 413: return tr("这一块太大，{service}不收，不会自己好，告诉凤梨", v)
+        if service == "WebDAV" { return tr("WebDAV 不认用户名或密码（改过密码？）：到设置 → 数据 退出，再登一次") }
+        return service == "Beayy 服务" ? tr("Beayy 服务不认这台手机的登录（在别处移除了，或改过主密码）：到设置 → 数据 退出，再登一次")
+            : tr("{service}不认这台手机的登录{later}", v)
+    case 400: return tr("{service}说数据格式不对，重试也没用。请截图发到 github.com/hengfengliya/beayy/issues", v)
+    case 413: return tr("这一块太大，{service}不收，重试也没用。请截图发到 github.com/hengfengliya/beayy/issues", v)
     default: return tr("{service}出错（{status}）{later}", v.merging(["status": "\(status)"]) { a, _ in a })
     }
 }
@@ -226,12 +226,12 @@ final class Account: ObservableObject {
     // MARK: 请求
 
     /// 发一个请求，200 才算成功，返回 body。模拟器里一律不发：模拟器里全是测试数据，不能碰真的服务器（10-19 出过一次：模拟器把假停留点传了上去）
-    static func send(_ r: URLRequest, service: String = "同步服务") async throws -> Data {
+    static func send(_ r: URLRequest, service: String = "Beayy 服务") async throws -> Data {
         try await call(r, service: service).0
     }
 
     /// 同 send，另外收下 accept 里的状态（转写服务算得慢时回 202），返回 body 和状态
-    static func call(_ r: URLRequest, service: String = "同步服务", accept: Set<Int> = [200]) async throws -> (Data, Int) {
+    static func call(_ r: URLRequest, service: String = "Beayy 服务", accept: Set<Int> = [200]) async throws -> (Data, Int) {
         #if targetEnvironment(simulator)
         throw ServiceError(tr("模拟器不连服务器"))
         #else
@@ -305,7 +305,7 @@ final class Account: ObservableObject {
             return t
         }
         let s = String(decoding: d, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !s.isEmpty, !s.hasPrefix("{") else { throw ServiceError(tr("同步服务没给转写票据")) }
+        guard !s.isEmpty, !s.hasPrefix("{") else { throw ServiceError(tr("登录状态没通过，录音先留着：到设置 → 数据 重新登录")) }
         return s
     }
 
@@ -338,7 +338,7 @@ final class Account: ObservableObject {
         let name = await MainActor.run { UIDevice.current.name }
         r.httpBody = try JSONSerialization.data(withJSONObject: ["email": email, "auth": auth, "device": Config.device, "name": name])
         let v = Self.json(try await Self.send(r))
-        guard let user = v["user"] as? String, let token = v["token"] as? String else { throw ServiceError(tr("同步服务的登录结果缺账号或令牌")) }
+        guard let user = v["user"] as? String, let token = v["token"] as? String else { throw ServiceError(tr("登录没成功，再试一次")) }
         let key = try SyncCrypto.unwrapKey(v["wrapped_key"] as? String ?? "", wrap: wrap)
         Keychain.set("user", Data(user.utf8))
         Keychain.set("token", Data(token.utf8))
@@ -406,7 +406,7 @@ final class Account: ObservableObject {
                 self.configError = nil
             }
         } catch {
-            let msg = error is DecodingError ? tr("电脑推来的配置看不懂，告诉凤梨") : error.localizedDescription
+            let msg = error is DecodingError ? tr("电脑推来的配置看不懂。请截图发到 github.com/hengfengliya/beayy/issues") : error.localizedDescription
             await MainActor.run { self.configError = msg }
         }
     }

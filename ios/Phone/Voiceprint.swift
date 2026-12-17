@@ -118,11 +118,11 @@ struct VoiceprintView: View {
                 Spacer()
                 switch rec.phase {
                 case .idle:
-                    Button(tr("开始录")) { rec.start() }.buttonStyle(.borderedProminent).tint(.primary)
+                    Button(tr("开始录音")) { rec.start() }.buttonStyle(.borderedProminent).tint(.primary)
                 case .recording:
                     HStack {
                         ProgressView(value: min(rec.elapsed, rec.length), total: rec.length)
-                        Button(tr("念完了")) { rec.finish() }.buttonStyle(.bordered)
+                        Button(tr("停止录音")) { rec.finish() }.buttonStyle(.bordered)
                     }
                 case .uploading:
                     ProgressView(tr("上传中…"))

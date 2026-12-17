@@ -130,7 +130,7 @@ pub fn judge(rs: &BTreeMap<String, Reading>, th: &Thresholds) -> Type16 {
     let mut axes = vec![];
 
     // 时段：最后一次用设备过了 0 点的天占一半以上算夜
-    let mut a = axis("time", "时段", ("N", "夜"), ("D", "昼"));
+    let mut a = axis("time", "时段", ("N", "夜里"), ("D", "白天"));
     let share = val(rs, "rhythm.past_midnight_share");
     a.tests.push(test(
         "rhythm.past_midnight_share",
@@ -145,7 +145,7 @@ pub fn judge(rs: &BTreeMap<String, Reading>, th: &Thresholds) -> Type16 {
     axes.push(a);
 
     // 专注
-    let mut a = axis("focus", "专注", ("D", "深"), ("W", "广"));
+    let mut a = axis("focus", "专注", ("D", "专一"), ("W", "多线"));
     let per_day = val(rs, "focus.deep_blocks");
     a.tests
         .push(test("focus.deep_blocks", per_day, th.deep_per_day, false));
@@ -156,7 +156,7 @@ pub fn judge(rs: &BTreeMap<String, Reading>, th: &Thresholds) -> Type16 {
     axes.push(a);
 
     // 节律：入睡时刻够 5 晚看它，不够看最后一次用设备
-    let mut a = axis("rhythm", "节律", ("S", "稳"), ("V", "变"));
+    let mut a = axis("rhythm", "节律", ("S", "规律"), ("V", "多变"));
     let sd = val(rs, "rhythm.sleep_onset_sd");
     let last_sd = val(rs, "rhythm.last_use_sd");
     if let Some(s) = sd {
@@ -178,7 +178,7 @@ pub fn judge(rs: &BTreeMap<String, Reading>, th: &Thresholds) -> Type16 {
     axes.push(a);
 
     // 规矩
-    let mut a = axis("rules", "规矩", ("K", "守"), ("F", "随"));
+    let mut a = axis("rules", "规矩", ("K", "守规矩"), ("F", "随性"));
     let kept = val(rs, "rules.kept_ratio");
     a.tests
         .push(test("rules.kept_ratio", kept, th.kept_ratio, false));

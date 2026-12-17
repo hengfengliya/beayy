@@ -316,9 +316,9 @@ function screenTimeDialog() {
   openDialog({
     title: tr("iPhone 屏幕使用时间"), cancel: tr("关闭"), ok: desk ? tr("现在读取") : null, busy: tr("读取中…"),
     body: `<ol class="steps">
-      <li>${tr("iPhone：设置 → 屏幕使用时间 → 打开「跨设备共享」")}</li>
-      <li>${tr("Mac：系统设置 → 屏幕使用时间 → 打开「跨设备共享」")}</li>
-      <li>${tr("两台用同一个 Apple ID")}</li>
+      <li>${tr("iPhone：设置 → 屏幕使用时间 → 打开「在设备之间共享」")}</li>
+      <li>${tr("Mac：系统设置 → 屏幕使用时间 → 打开「在设备之间共享」")}</li>
+      <li>${tr("两台用同一个 Apple 账户")}</li>
       <li>${tr("想快点同步：在 iPhone 和 Mac 上各打开一次「屏幕使用时间」")}</li></ol>
       ${desk ? `<button class="mx-btn mx-btn--secondary mx-btn--sm" style="align-self:flex-start" id="st-open">${tr("打开系统设置")}</button>` : ""}`,
     onOpen: (el) => { const b = el.querySelector("#st-open"); if (b) b.onclick = () => call("open_permission", { kind: "screentime" }); },
@@ -449,7 +449,7 @@ function dayStrip(hc, hp, clickable = false, opt = null) {
   const cells = (arr, v, name, unit = tr("分钟")) => arr.map((m, h) => `<span${h > futH ? ' class="fut"' : ""} style="${shade(m, v)}" title="${h}:00 ${name} ${m} ${unit}"${clickable ? ` data-h="${h}"` : ""}${act(`${h}:00 ${name} ${m} ${unit}`)}></span>`).join("");
   const wrap = (label, body) => (clickable ? `<div class="strip-wrap" role="toolbar" aria-label="${tr("{label}。方向键换格，回车看那个小时的时间线", { label })}">${body}</div>` : `<div role="img" aria-label="${label}">${body}</div>`);
   const axis = (n) => `<div class="strip-axis" aria-hidden="true">${Array.from({ length: n }, (_, h) => (h % 3 ? "<span></span>" : `<span class="t">${pad2(h)}<small>:00</small></span>`)).join("")}</div>`;
-  if (!opt) return wrap(tr("一天的形状：上排电脑，下排手机"), `<div class="strip">${cells(hc, "--rec-computer", tr("电脑"))}${cells(hp, "--rec-phone", tr("手机"))}</div>${axis(24)}`);
+  if (!opt) return wrap(tr("电脑、手机"), `<div class="strip">${cells(hc, "--rec-computer", tr("电脑"))}${cells(hp, "--rec-phone", tr("手机"))}</div>${axis(24)}`);
   const frac = (ms) => Math.max(0, Math.min(1, (ms - day0) / 864e5));
   // 地点：一整条，每段停留按起止画，颜色跟着地方走（同 placeTones，和下面「地点」列表一个颜色）；
   // 够宽的写地名，窄的只在悬停里有；两段之间的路上是灰色块
@@ -475,8 +475,8 @@ function dayStrip(hc, hp, clickable = false, opt = null) {
   rows.push([tr("电脑"), `<div class="strip">${cells(hc, "--rec-computer", tr("电脑"))}</div>`]);
   rows.push([tr("手机"), `<div class="strip">${cells(hp, "--rec-phone", tr("手机"))}</div>`]);
   // 说话：手表录的，和没戴手表时 iPhone 自己录的，合在一排
-  if (opt.hw) rows.push([tr("说话"), `<div class="strip">${cells(opt.hw, "--rec-watch", tr("说话"))}</div>`]);
-  return wrap(tr("一天的形状：{rows}各一排", { rows: rows.map((r) => r[0]).join(tr("、")) }), `<div class="strip-rows">${rows.map(([k, v, c]) => `<span class="k${c ? " " + c : ""}">${k}</span>${v}`).join("")}<span></span>${axis(24)}</div>`);
+  if (opt.hw) rows.push([tr("对话"), `<div class="strip">${cells(opt.hw, "--rec-watch", tr("对话"))}</div>`]);
+  return wrap(rows.map((r) => r[0]).join(tr("、")), `<div class="strip-rows">${rows.map(([k, v, c]) => `<span class="k${c ? " " + c : ""}">${k}</span>${v}`).join("")}<span></span>${axis(24)}</div>`);
 }
 
 /** 一天的形状能点时的键盘：整条只占一个 Tab 停靠点（停在上次的格子），←→ 换格、↑↓ 跳到上下一排的同一时刻、Home/End 到头尾，回车或空格＝点 */
@@ -683,7 +683,7 @@ function placesSection(visits, date, convs, mode = "stays") {
   const cities = [...new Set(visits.map((v) => v.admin && v.admin.city).filter(Boolean))];
   const where = cities.length > 1 ? cities.map(cityShort).join(" → ")
     : cities.length ? `${cityShort(cities[0])} · ${[...new Set(visits.map((v) => v.admin && v.admin.district).filter(Boolean))].join(tr("、"))}` : "";
-  const sum = [where, tr("{n} 个地方", { n: spots }), tr("{n} 段停留", { n: visits.length }), go ? tr("路上 {d}", { d: spanText(go) }) : "", talk ? tr("说话 {n} 段", { n: talk }) : ""].filter(Boolean).join(" · ");
+  const sum = [where, tr("{n} 个地方", { n: spots }), tr("{n} 段停留", { n: visits.length }), go ? tr("路上 {d}", { d: spanText(go) }) : "", talk ? tr("{n} 段对话", { n: talk }) : ""].filter(Boolean).join(" · ");
   const idx = new Map(visits.map((v, i) => [v, i]));
   let first = true;
   const rows = blocks.map((b) => {
@@ -695,7 +695,7 @@ function placesSection(visits, date, convs, mode = "stays") {
   }).join("");
   if (mode === "map") {
     // 地图：左边一列简短的停留（编号、名字、起止），点哪段地图上那个点变成强调色；右边大地图
-    const list = visits.map((v, i) => `<li><button class="pm-row" data-sel="${i}"><span class="ptl-dot">${MARKS[Math.min(i, MARKS.length - 1)]}</span><span class="pm-b"><span class="pm-n" title="${esc(chainOf(v))}">${esc(placeName(v))}${badgeHtml(v)}</span>${!v.label && !v.confirmed && (v.guesses || [])[0] ? `<span class="pm-m">${tr("可能是 {name}", { name: esc(shopShort(v.guesses[0].name)) })} ${pctText(v.guesses[0].p)}</span>` : ["auto", "remembered"].includes(v.confirmed) && (v.guesses || [])[0] ? `<span class="pm-m">${v.confirmed === "auto" ? tr("自动认出") : tr("按上次认定")} ${pctText(v.guesses[0].p)}</span>` : ""}<span class="pm-m">${visitSpan(v)} · ${spanText((visitEnd(v) - Date.parse(v.start)) / 1000)}</span></span></button></li>`).join("");
+    const list = visits.map((v, i) => `<li><button class="pm-row" data-sel="${i}"><span class="ptl-dot">${MARKS[Math.min(i, MARKS.length - 1)]}</span><span class="pm-b"><span class="pm-n" title="${esc(chainOf(v))}">${esc(placeName(v))}${badgeHtml(v)}</span>${!v.label && !v.confirmed && (v.guesses || [])[0] ? `<span class="pm-m">${tr("可能是 {name}", { name: esc(shopShort(v.guesses[0].name)) })} ${pctText(v.guesses[0].p)}</span>` : ["auto", "remembered"].includes(v.confirmed) && (v.guesses || [])[0] ? `<span class="pm-m">${v.confirmed === "auto" ? tr("自动认出") : tr("按上次确认的")} ${pctText(v.guesses[0].p)}</span>` : ""}<span class="pm-m">${visitSpan(v)} · ${spanText((visitEnd(v) - Date.parse(v.start)) / 1000)}</span></span></button></li>`).join("");
     return `<p class="ptl-sum">${sum}</p><div class="pm-wrap"><ol class="pm-list">${list}</ol>
       <div class="pm-map"><div class="pl-live" id="pl-live"><p class="note">${tr("在打开地图…")}</p></div></div></div>`;
   }
@@ -705,7 +705,7 @@ function placesSection(visits, date, convs, mode = "stays") {
 /** 地点 · 常去：最近 30 天按地方合计。起过名的（家、公司……，可改名字、地址、种类、范围、删），常去但没起名的（去过 5 次以上，可起名），
  *  底下「添加一个地方」搜着加。不跟着翻日期，总是最近 30 天 */
 function oftenView(st) {
-  if (!st) return emptyInline(tr("没取到常去的地方。"));
+  if (!st) return `<p class="mx-empty-inline">${tr("没取到常去的地方。")} <button class="howto" id="often-retry">${tr("重试")}</button></p>`;
   const md = (d) => (d ? d.slice(5) : "");
   const meta = (r) => [r.count ? tr("{n} 次", { n: r.count }) : tr("最近没来过"), r.sec ? tr("共 {d}", { d: spanText(r.sec) }) : "", r.last ? tr("最近 {d}", { d: md(r.last) }) : ""].filter(Boolean).join(" · ");
   // 按「城市 › 区县」分组；起过名但最近没去过的（不知道在哪个区）放最后一组
@@ -727,6 +727,8 @@ function oftenView(st) {
 }
 
 function bindOften() {
+  const again = document.getElementById("often-retry");
+  if (again) again.onclick = () => { PL.stats = null; renderToday(); };
   $app.querySelectorAll(".pf-list [data-pl]").forEach((b) => (b.onclick = () => labelDialog(+b.dataset.pl)));
   $app.querySelectorAll("[data-name-it]").forEach((b) => (b.onclick = () => {
     const r = PL.stats.frequent[+b.dataset.nameIt];
@@ -773,7 +775,7 @@ function stayItem(v, i, convs) {
   // 自动写上的也标把握（第一名的）
   const topP = (v.guesses || [])[0] ? ` ${pctText(v.guesses[0].p)}` : "";
   if (v.confirmed === "auto") meta.push(`${tr("自动认出")}${topP}`);
-  if (v.confirmed === "remembered") meta.push(`${tr("按上次认定")}${topP}`);
+  if (v.confirmed === "remembered") meta.push(`${tr("按上次确认的")}${topP}`);
   const ok = v.confirmed === "picked" || v.confirmed === "phone";
   const pct = (g) => tr("{name}：把握 {p}，离记到的位置 {m} 米", { name: shopShort(g.name), p: pctText(g.p), m: Math.round(g.distance) });
   // 还没认定：名字后面淡色写最可能的一家和把握
@@ -784,10 +786,10 @@ function stayItem(v, i, convs) {
   const shops = v.confirmed === "picked" ? (v.shops || []) : [];
   const chips = [...shops.map((n) => (v.guesses || []).find((g) => g.name === n) || { name: n }), ...(v.guesses || []).filter((g) => !shops.includes(g.name))].slice(0, Math.max(3, shops.length + 1));
   const guess = !v.label && v.confirmed !== "phone" && chips.length
-    ? `<div class="ptl-guess">${shops.length ? tr("还去了？") : tr("是哪家？")}${chips.map((g) => { const on = shops.includes(g.name); return `<button class="${on ? "on" : ""}" data-chip="${i}" data-shop="${esc(g.name)}" aria-pressed="${on}" title="${esc(on ? tr("{name}：认定过，再点取消", { name: shopShort(g.name) }) : g.p != null ? pct(g) : shopShort(g.name))}">${on ? ICON.check : ""}${esc(shopShort(g.name))}${g.p != null ? `<span class="p">${pctText(g.p)}</span>` : ""}</button>`; }).join("")}<button class="other" data-edit="${i}">${tr("其他…")}</button></div>` : "";
-  const talk = convs.length ? `<details class="ptl-talk"><summary>${tr("说话 {n} 段", { n: convs.length })} · ${talkText(convs.reduce((a, c) => a + (c.talk || []).reduce((x, t) => x + t.sec, 0), 0))}</summary><div class="tl">${convs.map((c) => convRow(c, "", `<span class="t">${hm(c.start)}</span>`)).join("")}</div></details>` : "";
+    ? `<div class="ptl-guess">${shops.length ? tr("还去了？") : tr("是哪家？")}${chips.map((g) => { const on = shops.includes(g.name); return `<button class="${on ? "on" : ""}" data-chip="${i}" data-shop="${esc(g.name)}" aria-pressed="${on}" title="${esc(on ? tr("{name}：确认过，再点取消", { name: shopShort(g.name) }) : g.p != null ? pct(g) : shopShort(g.name))}">${on ? ICON.check : ""}${esc(shopShort(g.name))}${g.p != null ? `<span class="p">${pctText(g.p)}</span>` : ""}</button>`; }).join("")}<button class="other" data-edit="${i}">${tr("其他…")}</button></div>` : "";
+  const talk = convs.length ? `<details class="ptl-talk"><summary>${tr("{n} 段对话", { n: convs.length })} · ${talkText(convs.reduce((a, c) => a + (c.talk || []).reduce((x, t) => x + t.sec, 0), 0))}</summary><div class="tl">${convs.map((c) => convRow(c, "", `<span class="t">${hm(c.start)}</span>`)).join("")}</div></details>` : "";
   return `<li class="ptl-stay${ongoing(v) ? " now" : ""}" data-sel="${i}"><span class="ptl-t mono">${v.arrive_known === false && v.arrive ? tr("昨天") : hm(v.start)}</span><span class="ptl-dot">${MARKS[Math.min(i, MARKS.length - 1)]}</span>
-    <div class="ptl-b"><div class="ptl-name"><span title="${esc(chainOf(v))}">${esc(placeName(v))}</span>${likely}${badgeHtml(v)}${ok ? `<span class="ok" title="${v.confirmed === "phone" ? tr("在手机上认定的") : tr("你认定的")}">${ICON.check}</span>` : ""}</div>
+    <div class="ptl-b"><div class="ptl-name"><span title="${esc(chainOf(v))}">${esc(placeName(v))}</span>${likely}${badgeHtml(v)}${ok ? `<span class="ok" title="${v.confirmed === "phone" ? tr("在手机上确认的") : tr("你确认的")}">${ICON.check}</span>` : ""}</div>
       <div class="ptl-meta">${esc(meta.join(" · "))}</div>${guess}${talk}</div>
     <div class="ptl-act"><button class="mx-iconbtn" data-edit="${i}" aria-label="${tr("改地点")}" title="${tr("改地点")}">${ICON.more}</button></div></li>`;
 }
@@ -815,7 +817,7 @@ function placeEditor(v, anchor) {
   const guesses = (v.guesses || []).map((g, j) => row(g, "g" + j, tr("{n} 米", { n: Math.round(g.distance) }))).join("");
   box.innerHTML = `${chainOf(v) ? `<div class="pe-chain">${esc(chainOf(v))}</div>` : ""}<input class="mx-input" id="pe-q" placeholder="${tr("搜店名，或直接输入")}" autocomplete="off">
     <div id="pe-found"></div>
-    ${extra ? `<div class="mx-menu-group">${tr("认定的")}</div>${extra}` : ""}
+    ${extra ? `<div class="mx-menu-group">${tr("确认的")}</div>${extra}` : ""}
     ${guesses ? `<div class="mx-menu-group">${tr("最像的")}</div>${guesses}` : ""}
     <div class="mx-menu-group">${tr("附近")}</div><div id="pe-near"><p class="note pe-wait">${tr("在问高德…")}</p></div>
     <hr><button role="menuitem" data-pe="label">${v.label ? tr("改这里的名字…") : tr("给这里起名…")}</button>
@@ -863,9 +865,10 @@ function placeDialog(v) {
   let kind = v.type || "other";
   openDialog({
     title: v.label ? tr("改「{name}」的名字", { name: v.label }) : tr("给「{name}」起名", { name: placeName(v) }), ok: tr("保存"),
-    body: dlgField("pl-name", tr("名字"), { value: v.label || "", ph: tr("比如 家、公司、健身房"), help: v.label ? tr("清空就删掉这个名字") : tr("地图上查到的地名是「{name}」。", { name: esc(v.name || tr("没有")) }) })
-      + `<div class="mx-field"><label>${tr("种类")}</label><div class="mx-seg" role="tablist" id="pl-kind">${TYPES.map(([k, t]) => `<button role="tab" aria-selected="${k === kind}" class="${k === kind ? "is-on" : ""}" data-v="${k}">${t}</button>`).join("")}</div></div>`,
-    onOpen: (el) => {
+    body: dlgField("pl-name", tr("名字"), { value: v.label || "", ph: tr("比如 家、公司、健身房"), help: v.label ? "" : tr("地图上查到的地名是「{name}」。", { name: esc(v.name || tr("没有")) }) })
+      + `<div class="mx-field"><label>${tr("种类")}</label><div class="mx-seg" role="tablist" id="pl-kind">${TYPES.map(([k, t]) => `<button role="tab" aria-selected="${k === kind}" class="${k === kind ? "is-on" : ""}" data-v="${k}">${t}</button>`).join("")}</div></div>` + (v.label ? dlgDelete(tr("删掉名字")) : ""),
+    onOpen: (el, d) => {
+      bindDlgDelete(el, d, async () => { await call("set_place_label", { lat: v.lat, lon: v.lon, label: "", kind }); renderToday(); });
       el.querySelector("#pl-name").maxLength = 20;
       el.querySelector("#pl-kind").onclick = (e) => {
         const b = e.target.closest("[data-v]"); if (!b) return;
@@ -873,8 +876,18 @@ function placeDialog(v) {
         el.querySelectorAll("#pl-kind button").forEach((x) => { x.classList.toggle("is-on", x === b); x.setAttribute("aria-selected", x === b); });
       };
     },
-    submit: async (el) => { await call("set_place_label", { lat: v.lat, lon: v.lon, label: dlgVal(el, "pl-name"), kind }); renderToday(); },
+    submit: async (el) => { const label = dlgVal(el, "pl-name"); if (!label) throw tr("写个名字"); await call("set_place_label", { lat: v.lat, lon: v.lon, label, kind }); renderToday(); },
   });
+}
+
+/** 编辑弹层里的删除：点一下变成确认，再点才删 */
+const dlgDelete = (text) => `<button class="mx-btn mx-btn--text mx-btn--sm" data-dlg-del style="align-self:flex-start">${esc(text)}</button>`;
+function bindDlgDelete(el, d, del) {
+  const b = el.querySelector("[data-dlg-del]"); if (!b) return;
+  b.onclick = async () => {
+    if (!b.dataset.sure) { b.dataset.sure = "1"; b.textContent = tr("确认删除"); b.className = "mx-btn mx-btn--danger mx-btn--sm"; return; }
+    try { await del(); closeDialog(); } catch (x) { d.setErr(String(x && x.message ? x.message : x)); }
+  };
 }
 
 // ---------- 状态 ----------
@@ -913,7 +926,7 @@ function renderSide() {
   // 游戏是可选功能（设置 → 功能，默认关），关了就不出现；手机版不放
   const games = document.querySelector('#nav [data-page="games"]');
   if (games) games.hidden = !!st.mobile || !(S.settings && S.settings.games);
-  if (dot) { dot.hidden = !bad; dot.title = st.paused ? tr("已暂停") : tr("没在记录或缺权限"); }
+  if (dot) { dot.hidden = !bad; dot.title = st.paused ? tr("已暂停") : st.capturing ? tr("缺权限") : tr("没在记录"); }
   const pf = S.profile || { name: tr("我") };
   const av = document.getElementById("me-avatar");
   // 窄屏底栏这一格是「设置」（「我」是画像页），用和别的页签一样的线条图标，不用头像
@@ -1144,7 +1157,7 @@ async function renderToday() {
   const fda = ((S.status || {}).permissions || {}).full_disk_access;
   // iPhone 的数据是苹果经 iCloud 传到这台 Mac 的，常晚几个小时；落后 3 小时以上就写明在等苹果，免得以为 Beayy 坏了
   const android = d.phone_kind === "android";
-  const phoneLag = android ? tr("安卓手机每 15 分钟传一次，手机没联网时会晚") : tr("iPhone 的屏幕使用时间由苹果经 iCloud 传到这台 Mac，常晚几个小时，到了 Beayy 才读得到；这段时间没用手机也会停在这里。\niPhone 的「设置 → 屏幕使用时间 → 在设备间共享」要开着");
+  const phoneLag = android ? tr("安卓手机每 15 分钟传一次，手机没联网时会晚") : tr("iPhone 的屏幕使用时间由苹果经 iCloud 传到这台 Mac，常晚几个小时；这段时间没用手机也会停在这里。\niPhone 的「设置 → 屏幕使用时间 → 在设备之间共享」要开着");
   const phoneStale = ph && !past && Date.now() - Date.parse(ph.synced_until) > 3 * 3600e3;
   const phoneCap = ph ? (past ? (ph.pickups != null ? tr("拿起 {n} 次", { n: ph.pickups }) : "") : `${tr("同步至 {t}", { t: ymdhm(ph.synced_until) })}${phoneStale ? `\n${phoneLag}` : ""}`)
     : fda === false ? tr("未授权完全磁盘访问") : past ? tr("取不到") : `${tr("今天还没有手机数据")}\n${phoneLag}`;
@@ -1166,22 +1179,24 @@ async function renderToday() {
     `<button role="tab" aria-selected="${k === pview}" class="${k === pview ? "is-on" : ""}" data-pv="${k}">${v}</button>`).join("")}</div>`;
   const seg = `<div class="mx-seg" role="tablist" id="tl-tabs">${[["all", tr("全部")], ["computer", tr("电脑")], ["phone", tr("手机")], ["watch", tr("手表")]].filter(([k]) => k in counts).map(([k, v]) =>
     `<button role="tab" aria-selected="${k === tab}" class="${k === tab ? "is-on" : ""}" data-tab="${k}">${v}<span class="n">${counts[k]}</span></button>`).join("")}</div>`;
-  const toolbar = `<div class="toolbar"><div class="toolbar-left"><div class="tabs" role="tablist" id="view-tabs">${[["overview", tr("全面")], ["timeline", tr("时间线")], ["places", tr("地点")]].map(([k, v]) =>
+  const toolbar = `<div class="toolbar"><div class="toolbar-left"><div class="tabs" role="tablist" id="view-tabs">${[["overview", tr("概览")], ["timeline", tr("时间线")], ["places", tr("地点")]].map(([k, v]) =>
       `<button role="tab" aria-selected="${k === view}" class="${k === view ? "is-on" : ""}" data-view="${k}">${v}</button>`).join("")}</div>
       ${view === "timeline" ? `<span class="tb-sep"></span>${seg}` : ""}${view === "places" ? `<span class="tb-sep"></span>${pseg}` : ""}</div>
-    <div class="toolbar-right">${ph && !past ? (phoneStale ? `<span class="note tb-note" title="${esc(phoneLag)}">${tr("手机停在 {t}", { t: hm(ph.synced_until) })}</span>` : `<span class="note tb-note">${tr("同步至 {t}", { t: ymdhm(ph.synced_until) })}</span>`) : ""}${view === "places" && pview === "often" ? "" : dayPicker(today, past, true)}</div></div>`;
-  const overview = `<div class="readouts">
+    <div class="toolbar-right">${ph && !past ? (phoneStale ? `<span class="note tb-note" title="${esc(phoneLag)}">${tr("手机记录到 {t}", { t: hm(ph.synced_until) })}</span>` : `<span class="note tb-note">${tr("同步至 {t}", { t: ymdhm(ph.synced_until) })}</span>`) : ""}${view === "places" && pview === "often" ? "" : dayPicker(today, past, true)}</div></div>`;
+  const nothing = !c.active_sec && !ph && !(pack.phone || {}).total_sec && !sp && !visits.length && !hl && fda !== false;
+  const trend = recentDays(today, { c: c.active_sec, p: ph ? ph.total_sec : (pack.phone || {}).total_sec });
+  const overview = nothing ? `${S.days.some((x) => x.date >= addDays(localDay(), -13) && (x.active_sec || x.phone_sec)) ? `<div class="secs-plain">${trend}</div>` : ""}${emptyBlock("day", past ? tr("这一天没有记录") : tr("今天还没有记录"))}` : `<div class="readouts">
         ${readout(tr("在电脑前"), hh(c.active_sec), "h", c.first ? `${c.first}–${c.last}` : tr("还没有记录"))}
-        ${readout(tr("手机"), ph || fda !== false ? hh(ph ? ph.total_sec : (pack.phone || {}).total_sec) : "—", "h", phoneCap)}
-        ${sp ? readout(tr("说话"), sp.talk_sec < 3600 ? mins(sp.talk_sec) : hh(sp.talk_sec), sp.talk_sec < 3600 ? tr("分钟") : "h", sp.first ? tr("录音 {a}–{b}", { a: hm(sp.first), b: hm(sp.last) }) : past ? tr("这一天没有录音") : tr("今天还没有录音")) : ""}
+        ${!ph && !past && fda === false ? `<div class="ro"><div class="label">${tr("手机")}</div><div class="v"><button class="mx-btn mx-btn--secondary mx-btn--sm" id="fda" title="${tr("完全磁盘访问")}">${tr("去授权")}</button></div></div>` : readout(tr("手机"), hh(ph ? ph.total_sec : (pack.phone || {}).total_sec), "h", phoneCap)}
+        ${sp ? readout(tr("对话"), sp.talk_sec < 3600 ? mins(sp.talk_sec) : hh(sp.talk_sec), sp.talk_sec < 3600 ? tr("分钟") : "h", sp.first ? tr("录音 {a}–{b}", { a: hm(sp.first), b: hm(sp.last) }) : past ? tr("这一天没有录音") : tr("今天还没有录音")) : ""}
         ${readout(tr("切换"), c.switches ?? "—", tr("次"), tr("应用之间切换"))}
         ${visits.length ? readout(tr("去了"), new Set(visits.map((v) => v.label || placeName(v).split(" · ")[0])).size, tr("处"), tr("{n} 段停留", { n: visits.length })) : ""}
         ${hl && hl.sleep ? readout(tr("睡眠"), hh(hl.sleep.asleep_sec), "h", tr("昨晚 {a}–{b}", { a: hm(hl.sleep.start), b: hm(hl.sleep.end) })) : ""}
         ${hl && hl.activity && hl.activity.steps != null ? readout(tr("步数"), numText(hl.activity.steps), tr("步"), tr("苹果健康")) : ""}
       </div>
       <div class="secs-plain" style="margin-top:var(--space-6)">`
-    + recentDays(today, { c: c.active_sec, p: ph ? ph.total_sec : (pack.phone || {}).total_sec })
-    + section(tr("一天"), dayStrip(hc, hp, true, { hw, visits, date: today, sleep: hl && hl.sleep_blocks }) + `<div class="legend"><span><i style="background:var(--rec-computer)"></i>${tr("电脑")}</span><span><i style="background:var(--rec-phone)"></i>${tr("手机")}</span>${sp ? `<span><i style="background:var(--rec-watch)"></i>${tr("说话")}</span>` : ""}${visits.length ? `<span><i style="background:var(--rec-go-s)"></i>${tr("路上")}</span>` : ""}</div>`)
+    + trend
+    + section(tr("一天"), dayStrip(hc, hp, true, { hw, visits, date: today, sleep: hl && hl.sleep_blocks }))
     + placeTotals(visits, today)
     + healthSection(hl)
     + (workSection(d.work) || appsSection(c.apps)) + `</div>`;
@@ -1207,6 +1222,8 @@ async function renderToday() {
   $app.classList.toggle("wide", view === "places" && pview === "map");
   if (view === "places" && pview === "map" && visits.length) drawLiveMap(visits, today, PL_SEL.date === today ? PL_SEL.i : null);
   bindOften();
+  const fdaBtn = document.getElementById("fda");
+  if (fdaBtn) fdaBtn.onclick = () => call("open_permission", { kind: "full_disk_access" });
   const plTabs = document.getElementById("pl-tabs");
   if (plTabs) plTabs.onclick = (e) => {
     const b = e.target.closest("[data-pv]"); if (!b) return;
@@ -1407,7 +1424,7 @@ function loadAmapJs() {
   if (window.AMap) return Promise.resolve(window.AMap);
   if (LM.loading) return LM.loading;
   LM.loading = call("amap_js_config").then((c) => new Promise((ok, fail) => {
-    if (!c || !c.key) return fail(new Error(c && c.error ? c.error : tr("还没有地图 Key（设置 → 连接 → 地图）")));
+    if (!c || !c.key) return fail(new Error(c && c.error ? c.error : tr("还没有地图 Key：设置 → 手机与手表 → 地图")));
     // 官方：安全密钥留在服务器，地图经中转地址取；自己的：页面里带安全密钥
     window._AMapSecurityConfig = c.service_host ? { serviceHost: c.service_host } : { securityJsCode: c.code };
     const sc = document.createElement("script");
@@ -1435,7 +1452,7 @@ function pinCard(v, i) {
   const g = (v.guesses || [])[0];
   let shop = "";
   if (v.confirmed === "picked" && (v.shops || []).length) shop = tr("去了 {s}", { s: v.shops.map(shopShort).join(tr("、")) });
-  else if (v.confirmed === "auto" || v.confirmed === "remembered") shop = g ? (v.confirmed === "auto" ? tr("自动认出 {s} {p}", { s: shopShort(g.name), p: pctText(g.p) }) : tr("按上次认定 {s} {p}", { s: shopShort(g.name), p: pctText(g.p) })) : "";
+  else if (v.confirmed === "auto" || v.confirmed === "remembered") shop = g ? (v.confirmed === "auto" ? tr("自动认出 {s} {p}", { s: shopShort(g.name), p: pctText(g.p) }) : tr("按上次确认的 {s} {p}", { s: shopShort(g.name), p: pctText(g.p) })) : "";
   else if (!v.label && !v.confirmed && g) shop = tr("可能是 {s} {p}", { s: shopShort(g.name), p: pctText(g.p) });
   return `<div class="lm-card"><div class="lm-card-n"><span class="ptl-dot">${MARKS[Math.min(i, MARKS.length - 1)]}</span>${esc(placeName(v))}${badgeHtml(v)}</div>
     <div class="lm-card-m">${esc(visitSpan(v))} · ${esc(dur)}</div>${shop ? `<div class="lm-card-s">${esc(shop)}</div>` : ""}</div>`;
@@ -1588,7 +1605,7 @@ function drawPlaceMap(visits, sel) {
   if (MAPCACHE.has(key)) return show(MAPCACHE.get(key));
   call("amap_map", { points: pts, width: 640, height: 600, selected: sel, often: visits.map((v) => !!badgeOf(v)) })
     .then((src) => { const html = `<img src="${src}" alt="${tr("这天的停留点地图")}">`; MAPCACHE.set(key, html); if (MAPCACHE.size > 40) MAPCACHE.delete(MAPCACHE.keys().next().value); show(html); })
-    .catch((x) => show(`<p class="note">${esc(String(x))}${String(x).includes("Key") ? tr("（设置 → 地图）") : ""}</p>`));
+    .catch((x) => show(`<p class="note">${esc(String(x))}${String(x).includes("Key") ? tr("（设置 → 手机与手表 → 地图）") : ""}</p>`));
 }
 const TL = {
   tab: (() => { try { return localStorage.getItem("tl-tab") || "all"; } catch (e) { return "all"; } })(),
@@ -1732,7 +1749,7 @@ const canWrite = () => !(S.status && S.status.mobile);
 /** 总结末尾一行：口径说明（由 Beayy 用……生成，数据截至……）＋「重新生成」 */
 const sumFoot = (note, id) => `<p class="note sum-foot">${esc(trMsg(note || ""))}${canWrite() ? `<button class="mx-btn mx-btn--text mx-btn--sm" id="${id}">${tr("重新生成")}</button>` : ""}</p>`;
 /** 还没有总结：一句说明＋「现在生成」（手机上只有说明）。说明写清会自动写，按钮只是不想等时用，免得读成两件事 */
-const sumEmpty = (title, text, id, err) => section(title, `<div class="sum-empty"><span>${esc(canWrite() ? tr("{text}，也可以现在生成", { text }) : tr("总结在电脑上写，写好会同步过来"))}</span>${canWrite() ? `<button class="mx-btn mx-btn--secondary mx-btn--sm" id="${id}">${tr("现在生成")}</button>` : ""}</div>` + (err ? `<div class="mx-field-error">${esc(err)}</div>` : ""));
+const sumEmpty = (title, text, id, err) => section(title, `<div class="sum-empty"><span>${esc(canWrite() ? text : tr("总结在电脑上写，写好会同步过来"))}</span>${canWrite() ? `<button class="mx-btn mx-btn--secondary mx-btn--sm" id="${id}">${tr("现在生成")}</button>` : ""}</div>` + (err ? `<div class="mx-field-error">${esc(err)}</div>` : ""));
 /** 一句话（蜡笔横线）＋点评 */
 const sumLead = (sum, lineTitle) => {
   const one = sum.parts.find((p) => p.title === lineTitle), rm = sum.parts.find((p) => p.title === "点评");
@@ -1755,8 +1772,8 @@ function rangeReadouts(days) {
   return `<div class="readouts">
     ${readout(tr("日均电脑"), c ? hh(c[0]) : "—", "h", c ? tr("共 {h} 小时 · {n} 天有记录", { h: hh(c[1]), n: c[2] }) : tr("取不到"))}
     ${readout(tr("日均手机"), p ? hh(p[0]) : "—", "h", p ? tr("共 {h} 小时 · {n} 天有记录", { h: hh(p[1]), n: p[2] }) : tr("取不到"))}
-    ${readout(tr("日均拿起"), k ? Math.round(k[0]) : "—", tr("次"), k ? tr("共 {n} 次", { n: numText(k[1]) }) : "", false, tr("按前台空档推算"))}
-    ${readout(tr("日均熬夜"), n ? Math.round(n[0] / 60) : "—", tr("分钟"), n ? tr("每晚 21:00–5:00 · 共 {n} 分钟", { n: numText(Math.round(n[1] / 60)) }) : "21:00–5:00", n && n[0] / 60 > 10)}
+    ${readout(tr("日均拿起"), k ? Math.round(k[0]) : "—", tr("次"), k ? tr("共 {n} 次", { n: numText(k[1]) }) : "", false, tr("根据两次使用手机之间的空档估算"))}
+    ${readout(tr("日均夜间使用"), n ? Math.round(n[0] / 60) : "—", tr("分钟"), n ? tr("每晚 21:00–5:00 · 共 {n} 分钟", { n: numText(Math.round(n[1] / 60)) }) : "21:00–5:00", n && n[0] / 60 > 10)}
     ${sl ? readout(tr("日均睡眠"), hh(sl[0]), "h", tr("{n} 晚有记录", { n: sl[2] })) : ""}
     ${st ? readout(tr("日均步数"), numText(Math.round(st[0])), tr("步"), tr("共 {n} 步", { n: numText(st[1]) })) : ""}
   </div>`;
@@ -1808,8 +1825,8 @@ async function renderSummary(arg, arg2) {
     <div class="readouts">
       ${readout(tr("在电脑前"), hh(c.active_sec ?? idx.active_sec), "h", c.first ? `${c.first}–${c.last}` : tr("取不到"))}
       ${readout(tr("手机"), hh(ph ? ph.total_sec : pp.total_sec ?? idx.phone_sec), "h", ph ? tr("同步至 {t}", { t: ymdhm(ph.synced_until) }) : pp.synced_at ? tr("同步至 {t}", { t: pp.synced_at }) : tr("取不到"))}
-      ${readout(tr("拿起"), ph ? ph.pickups : pp.pickups ?? "—", tr("次"), "", false, tr("按前台空档推算"))}
-      ${readout(tr("熬夜"), hasNight ? night : "—", tr("分钟"), "21:00–5:00", night > 10)}
+      ${readout(tr("拿起"), ph ? ph.pickups : pp.pickups ?? "—", tr("次"), "", false, tr("根据两次使用手机之间的空档估算"))}
+      ${readout(tr("夜间使用"), hasNight ? night : "—", tr("分钟"), "21:00–5:00", night > 10)}
     </div>
     ${one ? `<p class="lead"><span class="crayon">“${esc(one.body.replace(/^[“"]|[”"]$/g, ""))}”</span></p>` : ""}
     ${remark && remark.body ? remarkHtml(remark.body) : ""}
@@ -2032,7 +2049,7 @@ function importDialog(x) {
 
 /** 删一份账单：先问一句；只在这份里的那些笔会一起没了 */
 const impDelBody = (x, asking) => asking
-  ? `<div class="mx-confirm"><div class="mx-confirm-text"><b>${tr("删除这份账单？")}</b><span>${x.only === 0 ? tr("这份里的每一笔别的账单都有，删了不少记录。") : x.only != null ? esc(tr("只在这份里的 {n} 笔会一起删掉。", { n: numText(x.only) })) : tr("只在这份里的那些笔会一起删掉。")}</span></div><button class="mx-btn mx-btn--secondary" data-del="keep">${tr("取消")}</button><button class="mx-btn mx-btn--danger" data-del="go">${tr("删除")}</button></div>`
+  ? `<div class="mx-confirm"><div class="mx-confirm-text"><b>${tr("删除这份账单？")}</b><span>${x.only === 0 ? tr("这份里的每一笔，别的账单里也有，记录不会少。") : x.only != null ? esc(tr("只在这份账单里的 {n} 笔也会删除。", { n: numText(x.only) })) : tr("只在这份账单里的交易也会删除。")}</span></div><button class="mx-btn mx-btn--secondary" data-del="keep">${tr("取消")}</button><button class="mx-btn mx-btn--danger" data-del="go">${tr("删除")}</button></div>`
   : `<button class="mx-btn mx-btn--text mx-btn--sm bill-del-btn" data-del="ask">${tr("删除这份账单")}</button>`;
 
 /** 这段时间里筛过的：搜索、筛选、某一天；dir 是收支方向（null＝不看方向） */
@@ -2246,7 +2263,7 @@ function billImportsBody(d) {
   };
   const table = xs.length ? `<div class="mx-table-wrap"><table class="mx-table bill-imports"><thead><tr><th>${tr("账单")}</th><th class="b-range">${tr("账单里的时间")}</th><th class="is-num b-n">${tr("笔数")}</th><th class="is-num b-n">${tr("重合")}</th><th class="b-chk">${tr("对账")}</th><th class="b-at">${tr("导入时间")}</th></tr></thead><tbody>
       ${xs.map((x, i) => `<tr data-imp="${i}"><td title="${esc(x.file)}">${esc(tr(x.format))}</td><td class="mx-num">${esc(x.first.slice(0, 10))}–${esc(x.last.slice(0, 10))}</td><td class="is-num">${numText(x.rows)}</td><td class="is-num">${dup(x)}</td><td>${ok(x)}</td><td class="mx-num">${esc(x.imported_at.slice(0, 16))}</td></tr>`).join("")}</tbody></table></div>`
-    : emptyInline(tr("之前导入的没有记下文件，再导一次就有"));
+    : emptyInline(tr("以前导入的没存原文件，再导一次就有"));
   const rows = xs.reduce((a, x) => a + x.rows, 0), uniq = Object.values(d.coverage).reduce((a, c) => a + c.count, 0);
   const aside = xs.length > 1 && rows > uniq ? esc(tr("{r} 行，去掉重合的是 {n} 笔", { r: numText(rows), n: numText(uniq) })) : "";
   const rebuild = xs.some((x) => x.stored) ? `<button class="mx-btn mx-btn--text mx-btn--sm" id="bill-rebuild"${MN.busy === "rebuild" ? " disabled" : ""}>${MN.busy === "rebuild" ? tr("在重算…") : tr("从原文件重算")}</button>` : "";
@@ -2646,13 +2663,13 @@ function drawGames() {
 async function renderGames(arg) {
   const tk = RT.seq;
   if (!S.settings.games) {
-    $app.innerHTML = header(tr("游戏")) + `<div class="reading">${emptyBlock("day", tr("游戏记录没开"), `<div class="empty-acts"><button class="mx-btn mx-btn--primary" id="gm-enable">${tr("去设置里打开")}</button></div>`)}</div>`;
+    $app.innerHTML = header(tr("游戏")) + `<div class="reading">${emptyBlock("day", tr("没开游戏记录"), `<div class="empty-acts"><button class="mx-btn mx-btn--primary" id="gm-enable">${tr("去设置里打开")}</button></div>`)}</div>`;
     document.getElementById("gm-enable").onclick = () => { SS.tab = "features"; location.hash = "#/settings"; };
     return;
   }
   const on = gmOn();
   if (!on.length) {
-    $app.innerHTML = header(tr("游戏")) + `<div class="reading">${emptyBlock("day", tr("没开要记的游戏"), `<div class="empty-acts"><button class="mx-btn mx-btn--primary" id="gm-enable">${tr("去设置里打开")}</button></div>`)}</div>`;
+    $app.innerHTML = header(tr("游戏")) + `<div class="reading">${emptyBlock("day", tr("还没选要记的游戏"), `<div class="empty-acts"><button class="mx-btn mx-btn--primary" id="gm-enable">${tr("去设置里打开")}</button></div>`)}</div>`;
     document.getElementById("gm-enable").onclick = () => { SS.tab = "features"; location.hash = "#/settings"; };
     return;
   }
@@ -2735,18 +2752,14 @@ async function gmGameDialog(id) {
 
 const ME = { kind: "month", data: null, dirty: false, fig: null };
 const ME_KINDS = [["week", tr("周")], ["month", tr("月")], ["year", tr("年")]];
-const ME_YOU = { week: tr("这周的你"), month: tr("这个月的你"), year: tr("这一年的你") };
 const ME_WHEN = { week: tr("每周一出上一周的画像"), month: tr("每月 1 日出上个月的画像"), year: tr("1 月 1 日出上一年的画像") };
 const ME_NONE = { week: tr("还没有周画像"), month: tr("还没有月画像"), year: tr("还没有年画像") };
-const SRC_NAME = { computer: tr("电脑"), summary: tr("摘要"), phone: tr("手机"), health: tr("健康"), places: tr("地点"), speech: tr("录音"), rules: tr("规矩"), direction: tr("方向") };
-const OBS_KIND = { trait: tr("特点"), change: tr("变化"), contradiction: tr("说做不一"), topic: tr("新话题") };
-const EV_SRC = { metric: tr("指标"), line: tr("一句话"), done: tr("做成了什么"), deviation: tr("偏离"), hour: tr("小时摘要"), rule: tr("规矩") };
 const DIM_LABEL = { time: tr("时间投向"), rhythm: tr("节律"), focus: tr("专注"), phone: tr("手机"), body: tr("身体"), rules: tr("言行一致"), integrity: tr("言行一致"), place: tr("地点与探索"), social: tr("关系"), interest: tr("兴趣与想法") };
 const LEVEL = { high: tr("高"), mid: tr("中"), low: tr("低") };
 const PER_DAY = { "focus.deep_blocks": tr("段/天"), "phone.pickups": tr("次/天"), "phone.night_pickups": tr("次/天"), "phone.brief_pickups": tr("次/天"), "place.count": tr("个/天") };
-/** 缺数据的维度：怎么补（文字、去哪） */
-/** 没数据的维度去哪补（电脑上的维度开着电脑版就有，不给入口） */
-const ME_FILL = { rhythm: ["#/settings", "phone"], phone: ["#/settings", "phone"], body: ["#/settings", "phone"], integrity: ["#/me/direction"], place: ["#/settings", "phone"], social: ["#/settings", "phone"] };
+/** 没数据的维度怎么补：文字、去哪（电脑上的维度开着电脑版就有，不给入口）；几个维度同一个办法只出一次 */
+const ME_FILL = { rhythm: [tr("连上苹果健康"), "#/settings", "phone"], body: [tr("连上苹果健康"), "#/settings", "phone"], phone: [tr("打开「在设备之间共享」"), null, "screentime"],
+  integrity: [tr("写一条规矩"), "#/me/direction"], place: [tr("打开位置"), "#/settings", "phone"], social: [tr("开始手表录音"), "#/settings", "phone"] };
 /** 16 型判不了的轴：去哪补 */
 /** 16 型判不了的轴：能补的给一个动作 */
 const AXIS_FILL = { rhythm: [tr("连上苹果健康"), "#/settings", "phone"], rules: [tr("写一条规矩"), "#/me/direction"] };
@@ -2833,25 +2846,19 @@ function fillLink([text, href, tab]) {
 }
 
 /** 观察没被标「不对」的、置信度最高的那条（维度卡上的解读） */
-const topObs = (obs, dims) => obs.filter((o) => dims.includes(o.dim) && !(o.feedback && o.feedback.verdict === "wrong")).sort((a, b) => b.confidence - a.confidence)[0];
-
-/** 没数据的维度：一行，能补的做成链接，点了去补（数据只是天数不够的不放，等几天自然有） */
+/** 没数据的维度：一行动作，点了去补（只是天数不够的不放，等几天自然有） */
 function meGaps(gaps) {
-  const items = gaps.filter((c) => c.reading.status !== "few" && ME_FILL[c.dim]).map((c) => {
-    const [href, tab] = ME_FILL[c.dim];
-    return href ? `<a class="me-gap" href="${href}"${tab ? ` data-set-tab="${tab}"` : ""}>${esc(tr(c.name))}</a>` : `<span class="me-gap off">${esc(tr(c.name))}</span>`;
-  });
-  return items.length ? `<p class="me-gaps"><span>${tr("补上")}</span>${items.join("")}</p>` : "";
+  const fills = new Map(gaps.filter((c) => c.reading.status !== "few" && ME_FILL[c.dim]).map((c) => [ME_FILL[c.dim][0], ME_FILL[c.dim]]));
+  const items = [...fills.values()].map(([text, href, to]) => (href ? `<a class="me-gap" href="${href}"${to ? ` data-set-tab="${to}"` : ""}>${esc(text)}</a>` : `<button class="me-gap" data-howto="${to}">${esc(text)}</button>`));
+  return items.length ? `<div class="me-gaps">${items.join("")}</div>` : "";
 }
-function meCard(c, obs) {
+function meCard(c) {
   const r = c.reading || {};
   const name = tr(c.name), what = tr(c.metric_name);
   const v = meVal(c.metric, c.unit, r.value), d = meDelta(c);
-  const o = topObs(obs, c.dim === "integrity" ? ["rules", "integrity"] : [c.dim]);
   const top = c.top ? Object.entries(c.top).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, x]) => `${k} ${Math.round(x * 100)}%`).join(" · ") : "";
-  const say = o ? `<button class="say say-btn" data-obs="${esc(o.id)}">${esc(o.text)}</button>` : top ? `<p class="say">${esc(tr("投入最多：{x}", { x: top }))}</p>` : "";
+  const say = top ? `<p class="say">${esc(tr("投入最多：{x}", { x: top }))}</p>` : "";
   return `<div class="me-dim"><button class="me-dim-main" data-card="${c.dim}" aria-label="${esc(tr("{name}：看每天的数", { name }))}">
-      <span class="lab"><span>${esc(name)}</span></span>
       <span class="val"><span class="num"><span class="what">${esc(what)}</span>${esc(v.num)}<small>${esc(v.unit)}</small></span>${meSpark(c, d.off)}</span>
       <span class="delta${d.off ? " off" : ""}">${esc(d.text)}</span></button>${say}</div>`;
 }
@@ -2906,7 +2913,7 @@ function meBigFive(bf) {
     const mark = c.agree == null ? "—" : c.agree ? tr("一致") : tr("不一样");
     return `<div class="bf-row${c.agree === false ? " diff" : ""}"><span class="n">${esc(tr(c.name))}</span><span>${c.self_level ? LEVEL[c.self_level] : "—"}</span><span>${c.record_lean ? LEVEL[c.record_lean] : tr("看不出")}</span><span class="m">${mark}</span></div>`;
   }).join("");
-  return `<div class="bf"><div class="bf-row head"><span></span><span>${tr("你以为")}</span><span>${tr("记录里")}</span><span></span></div>${rows}</div>
+  return `<div class="bf"><div class="bf-row head"><span></span><span>${tr("自评")}</span><span>${tr("记录里")}</span><span></span></div>${rows}</div>
     ${meReadOnly() ? "" : `<p class="bf-foot"><button class="mx-btn mx-btn--text mx-btn--sm" id="quiz">${tr("重做问卷")}</button></p>`}`;
 }
 
@@ -2923,7 +2930,7 @@ function meSwitch(d) {
   return seg + pd;
 }
 
-const meTabs = (on) => `<nav class="mx-utabs">${[["portrait", tr("画像"), "#/me"], ["direction", tr("方向"), "#/me/direction"]].map(([k, v, href]) =>
+const meTabs = (on) => `<nav class="mx-utabs">${[["portrait", tr("画像"), "#/me"], ["rules", tr("规矩"), "#/me/direction"], ["projects", tr("项目"), "#/me/direction/projects"]].map(([k, v, href]) =>
   `<a href="${href}" class="${k === on ? "is-on" : ""}"${k === on ? ' aria-current="page"' : ""}>${v}</a>`).join("")}</nav>`;
 
 /** 还不够出画像、还没出、这一种期还没有：都不留白，说清还差什么、已经在记什么 */
@@ -2935,7 +2942,7 @@ function meEmpty(d) {
     const quiz = meReadOnly() || st.quiz ? "" : `<button class="mx-btn mx-btn--secondary" id="quiz">${tr("先做 20 道题")}</button>`;
     return `<div class="me-empty">${illus("day")}<h2>${esc(tr("还差 {n} 天出第一份画像", { n: st.need - st.days }))}</h2><div class="me-days" aria-label="${esc(tr("已有 {n} 天", { n: st.days }))}">${dots}</div>${quiz}</div>`;
   }
-  if (!(d.periods || []).length) return `<div class="me-empty">${illus("notebook")}<h2>${tr("第一份画像在生成")}</h2>${gen(isoWeekKey(addDays(localDay(), -1)), "primary")}</div>`;
+  if (!(d.periods || []).length) return `<div class="me-empty">${illus("notebook")}<h2>${tr("可以写第一份画像了")}</h2>${gen(isoWeekKey(addDays(localDay(), -1)), "primary")}</div>`;
   if (d.key && !d.portrait) return `<div class="me-empty">${gen(d.key, "primary")}</div>`;
   return `<div class="me-empty">${illus("notebook")}<h2>${esc(ME_NONE[ME.kind])}</h2><p class="me-empty-sub">${esc(ME_WHEN[ME.kind])}</p></div>`;
 }
@@ -2971,10 +2978,10 @@ async function renderPortrait(arg) {
   const traits = obs.filter((o) => o.kind === "trait").sort((a, b) => (b.streak || 0) - (a.streak || 0) || b.confidence - a.confidence);
   $app.innerHTML = head + `<div class="me-page">${hero}
     ${d.type16 && (d.type16.axes || []).some((a) => a.side) ? section(tr("16 型"), meType(d.type16)) : ""}
-    ${section(tr("维度"), `<div class="me-dims">${cards.map((c) => meCard(c, obs)).join("")}</div>${meGaps(gaps)}`)}
+    ${section(tr("维度"), `<div class="me-dims">${cards.map(meCard).join("")}</div>${meGaps(gaps)}`)}
     ${changes.length ? section(tr("这期的变化"), `<div class="me-list">${changes.map(obsRow).join("")}</div>`) : ""}
     ${traits.length ? section(tr("稳定的你"), `<div class="me-list">${traits.map(traitRow).join("")}</div>`) : ""}
-    ${(() => { const bf = meBigFive(d.bigfive); return bf ? section(tr("你以为的你和记录里的你"), bf) : ""; })()}
+    ${(() => { const bf = meBigFive(d.bigfive); return bf ? section(tr("自评和记录"), bf) : ""; })()}
   </div>`;
   bindPortrait(d);
   mountFigure();
@@ -3156,7 +3163,6 @@ function bindVerdict(root, key, id, apply) {
   }));
 }
 
-const confWord = (c) => (c >= 0.75 ? tr("高") : c >= 0.55 ? tr("中") : tr("低"));
 const isDay = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d);
 const evDate = (d) => (isDay(d) ? d.slice(5) : tr("本期"));
 
@@ -3213,7 +3219,7 @@ async function quizDialog() {
     if (on) on.focus();
   };
   openDialog({
-    title: tr("你以为的你"), ok: null, cancel: false,
+    title: tr("你的自评"), ok: null, cancel: false,
     body: `<div id="qz" class="qz"></div><div class="mx-field-error" id="qz-err" hidden></div>`,
     onOpen: (el) => {
       draw(el);
@@ -3315,17 +3321,12 @@ function ruleDialog(r, save) {
   });
 }
 
-/** 「方向」（我 → 方向）：你想要什么——规矩、项目。和今天、总结、收支这些「发生了什么」分开；规矩、项目用分段切换 */
-const dirSeg = (on) => `<div class="mx-seg" role="tablist" aria-label="${tr("方向")}">${[["rules", tr("规矩")], ["projects", tr("项目")]].map(([k, v]) =>
-  `<button role="tab" data-dir="${k}" class="${k === on ? "is-on" : ""}" aria-selected="${k === on}">${v}</button>`).join("")}</div>`;
-const bindDirSeg = () => $app.querySelectorAll("[data-dir]").forEach((b) => (b.onclick = () => { location.hash = b.dataset.dir === "rules" ? "#/me/direction" : "#/me/direction/projects"; }));
-
 async function renderProjects() {
   const tk = RT.seq;
   PJ.list = await call("list_projects").catch(() => []);
   if (stale(tk)) return;
-  $app.innerHTML = header(tr("我"), dirSeg("projects")) + meTabs("direction") + `<div class="reading">${projectsSection() || emptyInline(tr("还没有项目"))}</div>`;
-  bindProjects(); bindDirSeg();
+  $app.innerHTML = header(tr("我")) + meTabs("projects") + `<div class="reading">${projectsSection() || emptyInline(tr("还没有项目"))}</div>`;
+  bindProjects();
 }
 
 async function renderRules() {
@@ -3352,13 +3353,12 @@ async function renderRules() {
       </div>
       ${RS.deleting === r.id ? `<div class="mx-confirm"><div class="mx-confirm-text"><b>${tr("删除这条规矩？")}</b><span>${tr("删了找不回来。")}</span></div><button class="mx-btn mx-btn--secondary" data-act="keep">${tr("取消")}</button><button class="mx-btn mx-btn--danger" data-act="remove">${tr("删除这条")}</button></div>` : ""}
     </div>`;
-  if (stale(tk)) return; $app.innerHTML = header(tr("我"), dirSeg("rules") + `<button class="mx-btn mx-btn--primary" id="add">${tr("加一条规矩")}</button>`) + meTabs("direction")
+  if (stale(tk)) return; $app.innerHTML = header(tr("我"), `<button class="mx-btn mx-btn--primary" id="add">${tr("加一条规矩")}</button>`) + meTabs("rules")
     + `<div class="reading" id="rules">
       ${rules.length ? rules.map(row).join("") : emptyInline(tr("还没有规矩"))}
     </div>`;
   const save = async () => { await call("save_rules", { rules: S.rules }); renderRules(); };
   document.getElementById("add").onclick = () => { RS.deleting = null; ruleDialog(null, save); };
-  bindDirSeg();
   const keepBtn = $app.querySelector('[data-act="keep"]');
   if (keepBtn) keepBtn.focus();
   document.getElementById("rules").onclick = async (e) => {
@@ -3414,8 +3414,8 @@ function devStatus(d, st) {
 
 /** 每种设备记什么：一行一项 */
 const DEV_RECORDS = {
-  mac: [tr("切换 app 和窗口"), tr("键盘输入和发送（密码框打码）"), tr("点击和滚动"), tr("界面上的文字"), tr("在不在电脑前、锁屏、睡眠"), tr("10 分钟摘要")],
-  win: [tr("切换程序和窗口"), tr("键盘输入和发送（密码框打码）"), tr("点击和滚动"), tr("界面上的文字"), tr("在不在电脑前、锁屏、睡眠"), tr("10 分钟摘要")],
+  mac: [tr("切换 app 和窗口"), tr("键盘输入和发送（密码框不记）"), tr("点击和滚动"), tr("界面上的文字"), tr("在不在电脑前、锁屏、睡眠"), tr("10 分钟摘要")],
+  win: [tr("切换 app 和窗口"), tr("键盘输入和发送（密码框不记）"), tr("点击和滚动"), tr("界面上的文字"), tr("在不在电脑前、锁屏、睡眠"), tr("10 分钟摘要")],
   iphone: [tr("每个 app 在前台的时长"), tr("停留点：到了哪、待了多久")],
   watch: [tr("录音转成的文字，分出说话人"), tr("录音时记下的停留点")],
   android: [tr("每个 app 在前台的时长")],
@@ -3436,7 +3436,7 @@ async function renderDevice(id, tab) {
     <div class="mx-detail"><span class="mx-detail-mark">${DEV_ICON[d.kind] || DEV_ICON.mac}</span><div class="mx-detail-main"><h1>${esc(d.name)}</h1><p>${devStatus(d, st)}${d.this ? ` · ${tr("本机")}` : ""}</p></div>
       <div class="pick"><button class="mx-btn mx-btn--secondary" id="dev-ops" aria-haspopup="menu" aria-expanded="false">${tr("操作")}${ICON.chevD}</button>
         <div class="mx-menu" role="menu" hidden><button role="menuitem" id="dev-rename">${tr("重命名")}</button></div></div></div>
-    <nav class="mx-utabs"><a href="${base}" class="${DEV.tab === "overview" ? "is-on" : ""}">${tr("概况")}</a><a href="${base}/events" class="${DEV.tab === "events" ? "is-on" : ""}">${tr("事件")}</a></nav></div>`;
+    <nav class="mx-utabs"><a href="${base}" class="${DEV.tab === "overview" ? "is-on" : ""}">${tr("概览")}</a><a href="${base}/events" class="${DEV.tab === "events" ? "is-on" : ""}">${tr("事件")}</a></nav></div>`;
   if (stale(tk)) return; $app.innerHTML = `<div class="reading">${head}<div id="dev-body">${DEV.tab === "events" ? evShell(d) : devOverview(d, st)}</div></div>`;
   bindPick(document.getElementById("dev-ops"));
   document.getElementById("dev-rename").onclick = () => renameDialog(d, () => { DS.devs = null; renderDevice(id, DEV.tab); });
@@ -3479,7 +3479,7 @@ const EV_KINDS = { mac: ["all", "input", "mouse", "switch", "ui", "presence", "b
 /** 一条事件的种类标签 */
 function evTag(t) {
   const m = { "keyboard.text_input": tr("打字"), "keyboard.submit": tr("发送"), "keyboard.return": tr("回车"), "keyboard.shortcut": tr("快捷键"), "mouse.click": tr("点击"), "mouse.scroll": tr("滚动"),
-    "app.activated": tr("切换"), "window.changed": tr("窗口"), "app.focus": tr("前台"), "ui.text": tr("界面文字"), heartbeat: tr("心跳"), presence: tr("在不在"), "speech.utterance": tr("说话"), "speech.segment": tr("录音"),
+    "app.activated": tr("切换"), "window.changed": tr("窗口"), "app.focus": tr("前台"), "ui.text": tr("界面文字"), heartbeat: tr("心跳"), presence: tr("在不在"), "speech.utterance": tr("对话"), "speech.segment": tr("录音"),
     "place.visit": tr("停留"), "sync.run": tr("同步"), "summary.run": tr("摘要"), "phone.sync": tr("读 iPhone"), "relay.sync": tr("拉录音"), "app.launch": tr("启动"), "app.quit": tr("退出") };
   return m[t] || (/^(screen|system)\./.test(t) ? tr("屏幕") : /^permission\./.test(t) ? tr("权限") : t);
 }
@@ -3527,14 +3527,18 @@ function evText(e) {
     case "app.launch": return tr("Beayy {v} 启动{s}", { v: e.version || "", s: e.shadow ? tr("（测试版）") : "" });
     case "app.quit": return tr("Beayy 退出");
     case "tap.started": return tr("开始监听键盘和鼠标");
-    case "permission.requested": return tr("申请{p}权限", { p: { accessibility: tr("辅助功能"), input_monitoring: tr("输入监控"), full_disk_access: tr("完全磁盘访问") }[e.service] || e.service || "" });
-    case "permission.changed": return tr("权限变了");
+    case "permission.requested": return tr("申请{p}权限", { p: PERM_NAME[e.service] || e.service || "" });
+    case "permission.changed": {
+      const was = e.before || {}, now = e.after || {}, ks = Object.keys(PERM_NAME).filter((k) => k in now && now[k] !== was[k]);
+      return ks.length ? ks.map((k) => `${PERM_NAME[k]} ${now[k] ? tr("已授权") : tr("未授权")}`).join(tr("、")) : tr("权限变了");
+    }
     default: return e.event_type || tr("（没有种类）");
   }
 }
 
 const hms = (iso) => { const t = new Date(iso); return `${pad2(t.getHours())}:${pad2(t.getMinutes())}:${pad2(t.getSeconds())}`; };
 /** 一条事件的键：时刻＋种类＋第几条（同一秒可能有好几条） */
+const PERM_NAME = { accessibility: tr("辅助功能"), input_monitoring: tr("输入监控"), full_disk_access: tr("完全磁盘访问") };
 const evKey = (e, i) => `${e.timestamp}|${e.event_type}|${i}`;
 
 function evShell(d) {
@@ -3542,7 +3546,7 @@ function evShell(d) {
   if (!kinds.includes(DEV.type)) DEV.type = "all";
   return `<div class="toolbar ev-bar"><div class="toolbar-left"><div class="pick"><button class="mx-btn mx-btn--secondary" id="ev-type" aria-haspopup="menu" aria-expanded="false">${EV_TYPES[DEV.type][0]}${ICON.chevD}</button>
       <div class="mx-menu" role="menu" hidden>${kinds.map((k) => `<button role="menuitemradio" aria-checked="${k === DEV.type}" data-ev-type="${k}">${EV_TYPES[k][0]}${k === DEV.type ? `<span class="mx-check">${ICON.check}</span>` : ""}</button>`).join("")}</div></div></div>
-    <div class="toolbar-right"><span class="mx-status ${DEV.live ? "mx-status--ok" : ""}" id="ev-live-state">${DEV.live ? tr("实时 · 每 3 秒刷新") : tr("已暂停刷新")}</span><button class="mx-btn mx-btn--text mx-btn--sm" id="ev-live">${DEV.live ? tr("暂停") : tr("继续")}</button></div></div>
+    <div class="toolbar-right"><span class="mx-status ${DEV.live ? "mx-status--ok" : ""}" id="ev-live-state">${DEV.live ? tr("实时 · 每 3 秒刷新") : tr("已暂停刷新")}</span><button class="mx-btn mx-btn--text mx-btn--sm" id="ev-live">${DEV.live ? tr("暂停刷新") : tr("继续刷新")}</button></div></div>
     <div id="ev-list"><p class="note">${tr("读取中…")}</p></div>
     `;
 }
@@ -3693,15 +3697,15 @@ function devicesPanel(devs, st) {
 /** 添加设备：怎么加入跟着现在的同步方式说 */
 function addDeviceDialog() {
   const way = syncWay(S.sync);
-  const join = { none: tr("先在这里选一种同步方式，那台设备上选同一种"), icloud: tr("登同一个 Apple ID，在设置 → 数据里选 iCloud，输主密码"),
+  const join = { none: tr("先在这里选一种同步方式，那台设备上选同一种"), icloud: tr("登同一个 Apple 账户，在设置 → 数据里选 iCloud，输主密码"),
     webdav: tr("在设置 → 数据里选网盘，填同一个地址和主密码"), server: tr("用同一个账号登录"), folder: tr("选同一个同步文件夹，输主密码") }[way];
   const phoneOk = way !== "folder";
   const opt = (icon, name, text) => `<div class="add-opt">${icon}<div><b>${name}</b><span>${text}</span></div></div>`;
   openDialog({
     title: tr("添加设备"), cancel: tr("关闭"), ok: null,
     body: `<div class="add-dev">`
-      + opt(DEV_ICON.iphone, tr("iPhone 和手表"), phoneOk ? tr("从 TestFlight 装 Beayy，{join}。停留点、苹果健康、手表录音从这里来", { join }) : tr("同步文件夹到不了手机，要换成 iCloud、网盘或 Beayy 服务"))
-      + (IS_WIN ? "" : opt(DEV_ICON.iphone, tr("只看 iPhone 用了哪些 app"), tr("不用装 app：iPhone 和这台 Mac 都打开 设置 → 屏幕使用时间 →「跨设备共享」，用同一个 Apple 账号")))
+      + opt(DEV_ICON.iphone, tr("iPhone 的停留点、健康和手表录音"), phoneOk ? tr("从 TestFlight 装 Beayy，{join}", { join }) : tr("同步文件夹到不了手机，要换成 iCloud、网盘或 Beayy 服务"))
+      + (IS_WIN ? "" : opt(DEV_ICON.iphone, tr("iPhone 用了哪些 app"), tr("iPhone 和这台 Mac 登同一个 Apple 账户，都打开 设置 → 屏幕使用时间 →「在设备之间共享」")))
       + opt(DEV_ICON.mac, tr("另一台电脑"), tr("装 Mac 版或 Windows 版，{join}", { join }))
       + opt(DEV_ICON.iphone, tr("安卓手机"), way === "icloud" || way === "folder" ? gap(tr("安卓用不了{way}，要换成网盘或 Beayy 服务", { way: wayName(way) })) : tr("装安卓版（预览），{join}", { join }))
       + `</div>`,
@@ -3735,7 +3739,7 @@ async function setupWay(way) {
   if (way === "webdav") return webdavDialog();
   let s;
   try { s = await call("icloud_state"); } catch (x) { s = { available: false, error: String(x) }; }
-  if (!s.available) return openDialog({ title: "iCloud", cancel: tr("关闭"), ok: null, body: `<p class="note">${esc(s.error || tr("这台设备没登录 iCloud，或者没打开 iCloud 云盘。打开后再选一次。"))}</p>` });
+  if (!s.available) return openDialog({ title: "iCloud", cancel: tr("关闭"), ok: null, body: `<p class="note">${esc(s.error || tr("这台设备没登录 iCloud，或者没打开 iCloud 云盘。登录并打开后再选一次。"))}</p>` });
   vaultDialog(s.vault ? "join" : "create", "icloud");
 }
 
@@ -3833,7 +3837,7 @@ const THEMES = [["", tr("跟随系统")], ["light", tr("浅色")], ["dark", tr("
 const LANGS = [["", tr("跟随系统")], ["zh", "简体中文"], ["en", "English"]];
 /** AI 总结的语言（settings.json 的 summary_language）：空＝跟随界面语言（界面语言只在本机 localStorage，启动时报给后台存成 ui_lang） */
 const SUM_LANGS = [["", tr("跟随界面")], ["zh", "简体中文"], ["en", "English"]];
-const ROASTS = ["off", "low", "medium", "high", "max", "ultra"].map((k) => [k, k]);
+const ROASTS = [["off", tr("关")], ["low", tr("轻")], ["medium", tr("适中")], ["high", tr("重")], ["max", tr("很重")], ["ultra", tr("最重")]];
 
 // ---------- 字体（设置 → 通用）：默认用系统的，也可以换成这台电脑上装的任意字体；只存本机（index.html 的 FONTS） ----------
 
@@ -3841,10 +3845,8 @@ const IS_APPLE = /Mac|iPhone|iPad/.test(navigator.userAgent);
 /** 两处字体：界面（几乎所有字）、数字和钟点（等宽）。默认是什么、样例写什么 */
 const FONT_KINDS = {
   sans: { label: tr("界面"), def: IS_APPLE ? tr("苹方") : /Windows/.test(navigator.userAgent) ? tr("微软雅黑") : tr("系统字体"),
-    how: IS_APPLE ? tr("默认中文用苹方，英文和数字用系统字体 SF Pro。") : tr("默认中文用微软雅黑，英文和数字用 Segoe UI。"),
-    sample: tr("今天在电脑前 6.2 小时，切换 372 次。Be Authentic.") },
+    sample: tr("今天在电脑前 6.2 小时，切换 372 次") },
   mono: { label: tr("数字和钟点"), def: IS_APPLE ? "SF Mono" : /Windows/.test(navigator.userAgent) ? "Consolas" : tr("等宽字体"),
-    how: IS_APPLE ? tr("默认用 SF Mono，夹在里面的中文用苹方。") : tr("默认用 Consolas，夹在里面的中文用微软雅黑。"),
     sample: tr("09:04–18:00 · 4.3h · 62% · 昨天 22:10") },
 };
 const fontName = (k) => { const f = FONTS.get(k); return f ? f.name : FONT_KINDS[k].def; };
@@ -3858,7 +3860,6 @@ function fontDialog(done) {
   let kind = "sans", all = null, q = "";
   const body = `<div class="mx-seg fp-kind" role="tablist">${Object.entries(FONT_KINDS).map(([k, v]) => `<button role="tab" data-k="${k}">${v.label}</button>`).join("")}</div>
     <div class="fp-preview" id="fp-preview"></div>
-    <p class="note fp-how" id="fp-how"></p>
     <input class="mx-input" id="fp-q" type="search" placeholder="${tr("搜索这台电脑上的字体")}" autocomplete="off" aria-label="${tr("搜索字体")}">
     <div class="fp-list" id="fp-list" role="radiogroup" aria-label="${tr("字体")}"><p class="note fp-wait">${tr("在读这台电脑上的字体…")}</p></div>`;
   openDialog({
@@ -3871,7 +3872,6 @@ function fontDialog(done) {
         const k = FONT_KINDS[kind], cur = pick[kind];
         $("fp-preview").style.fontFamily = FONTS.stack(kind, cur);
         $("fp-preview").textContent = k.sample;
-        $("fp-how").textContent = k.how + tr(" 换成别的字体后，缺的字照样用默认的。");
         if (!all) return;
         const hit = all.filter((f) => !q || (f.name + " " + f.family).toLowerCase().includes(q));
         const rows = [{ family: "", name: tr("跟随系统（{f}）", { f: k.def }) }, ...hit];
@@ -3982,13 +3982,12 @@ function projectsSection() {
 /** 编辑一个项目（小弹层）：改领域，或者合并到另一个项目 */
 function projectDialog(p) {
   const others = (PJ.list || []).filter((q) => q.name !== p.name);
-  const why = tr("同一件事的两个叫法，合并成一个");
   let domain = p.domain, into = "";
   openDialog({
     title: tr("编辑「{name}」", { name: p.name }), ok: tr("保存"),
     body: `<div class="mx-field" id="pj-dom-f"><label>${tr("领域")}</label><div class="mx-seg" role="tablist" id="pj-dom">${DOMAINS.map((x) => `<button role="tab" aria-selected="${x === domain}" class="${x === domain ? "is-on" : ""}" data-v="${x}">${tr(x)}</button>`).join("")}</div></div>
       ${others.length ? `<div class="mx-field"><label>${tr("合并到")}</label><div class="pick-list" role="listbox" id="pj-into"><button role="option" aria-selected="true" data-v=""><span>${tr("不合并")}</span>${ICON.check}</button>${others.map((q) => `<button role="option" aria-selected="false" data-v="${esc(q.name)}"><span>${esc(q.name)}</span><span class="mx-menu-val">${esc(tr(q.domain))}</span>${ICON.check}</button>`).join("")}</div>
-        <p class="note" id="pj-why">${why}</p></div>` : ""}`,
+        <p class="note" id="pj-why"></p></div>` : ""}`,
     onOpen: (el, d) => {
       el.querySelector("#pj-dom").onclick = (e) => {
         const b = e.target.closest("[data-v]"); if (!b) return;
@@ -4000,7 +3999,7 @@ function projectDialog(p) {
         const b = e.target.closest("[data-v]"); if (!b) return;
         into = b.dataset.v;
         lst.querySelectorAll("button").forEach((x) => x.setAttribute("aria-selected", x === b));
-        el.querySelector("#pj-why").textContent = into ? tr("记成「{a}」的时间都算到「{b}」", { a: p.name, b: into }) : why;
+        el.querySelector("#pj-why").textContent = into ? tr("记成「{a}」的时间都算到「{b}」", { a: p.name, b: into }) : "";
         el.querySelector("#pj-dom-f").hidden = !!into;
         d.setOk(into ? tr("合并到「{name}」", { name: into }) : tr("保存"));
       };
@@ -4068,8 +4067,8 @@ function loginDialog(mode = "login", email = "", svc = false, after = accountCha
         const box = el.querySelector("#inv-box"), note = el.querySelector("#inv-note");
         if (!box) return;
         box.hidden = !i.invite;
-        note.textContent = i.invite ? tr("没有邀请码也能用：记录都在本机；要多台设备同步，可以在「设置 → 连接 → 同步方式」里选同步文件夹，或自己部署服务端")
-          : i.open === false ? tr("这台服务器暂停注册了。可以先不登录（记录都在本机），或者在「设置 → 连接 → 同步方式」里选同步文件夹")
+        note.textContent = i.invite ? tr("没有邀请码也能用：记录都在本机；要多台设备同步，可以在「设置 → 数据 → 同步」里选同步文件夹，或自己部署服务端")
+          : i.open === false ? tr("这台服务器暂停注册了。可以先不登录（记录都在本机），或者在「设置 → 数据 → 同步」里选同步文件夹")
           : i.quota && !svc ? tr("每个账号能存 {q}，满了以后新记录只在本机，不再上传", { q: bytesText(i.quota) }) : "";
       }).catch(() => { const b = el.querySelector("#inv-box"); if (b) b.hidden = false; });
     },
@@ -4169,15 +4168,16 @@ async function labelDialog(i) {
   const seg = (id, items, cur) => `<div class="mx-seg" role="tablist" id="${id}">${items.map(([k, t]) => `<button role="tab" aria-selected="${String(k) === String(cur)}" class="${String(k) === String(cur) ? "is-on" : ""}" data-v="${k}">${t}</button>`).join("")}</div>`;
   openDialog({
     title: tr("改「{name}」", { name: l.label }), ok: tr("保存"),
-    body: dlgField("pl-n", tr("名字"), { value: l.label, help: tr("清空就删掉这个地方。") })
+    body: dlgField("pl-n", tr("名字"), { value: l.label })
       + dlgField("pl-a", tr("地址"), { value: l.address || "", ph: tr("比如 某某小区 3 幢") })
       + `<div class="mx-field"><label>${tr("种类")}</label>${seg("pl-k", PL_TYPES, kind)}</div>`
-      + `<div class="mx-field"><label>${tr("范围")}</label>${seg("pl-r", [[100, tr("{n} 米", { n: 100 })], [150, tr("{n} 米", { n: 150 })], [250, tr("{n} 米", { n: 250 })], [400, tr("{n} 米", { n: 400 })]], r)}<p class="note">${tr("离得近的两个地方，范围别重叠")}</p></div>`,
-    onOpen: (el) => {
+      + `<div class="mx-field"><label>${tr("范围")}</label>${seg("pl-r", [[100, tr("{n} 米", { n: 100 })], [150, tr("{n} 米", { n: 150 })], [250, tr("{n} 米", { n: 250 })], [400, tr("{n} 米", { n: 400 })]], r)}<p class="note">${tr("离得近的两个地方，范围别重叠")}</p></div>` + dlgDelete(tr("删除这个地方")),
+    onOpen: (el, d) => {
+      bindDlgDelete(el, d, async () => { await call("edit_place_label", { index: i, label: "", kind, r, address: null }); afterPlaces(); });
       const bindSeg = (id, set) => { el.querySelector("#" + id).onclick = (e) => { const b = e.target.closest("[data-v]"); if (!b) return; set(b.dataset.v); el.querySelectorAll(`#${id} button`).forEach((x) => { x.classList.toggle("is-on", x === b); x.setAttribute("aria-selected", x === b); }); }; };
       bindSeg("pl-k", (v) => (kind = v)); bindSeg("pl-r", (v) => (r = +v));
     },
-    submit: async (el) => { await call("edit_place_label", { index: i, label: dlgVal(el, "pl-n"), kind, r, address: dlgVal(el, "pl-a") || null }); afterPlaces(); },
+    submit: async (el) => { const label = dlgVal(el, "pl-n"); if (!label) throw tr("写个名字"); await call("edit_place_label", { index: i, label, kind, r, address: dlgVal(el, "pl-a") || null }); afterPlaces(); },
   });
 }
 
@@ -4279,7 +4279,7 @@ function aiBody(cf, st) {
       + setRow(tr("语言"), "", seg("sum-lang", SUM_LANGS, cf.summary_language || ""))
       + setRow(tr("棒喝"), "", seg("roast", ROASTS, cf.roast || "off"))
       + (mobile ? "" : setRow(tr("摘要关注点"), tuneDesc("focus"), smallBtn("c-focus", tr("更改"))) + setRow(tr("总结写法"), tuneDesc("style"), smallBtn("c-style", tr("更改")))))
-    + (mobile ? "" : section(tr("连接"), setRow(tr("本机 AI 工具"), "", smallBtn("c-mcp", tr("接入方法")))));
+    + (mobile ? "" : section(tr("连接"), setRow(tr("让 AI 工具读你的记录"), "", smallBtn("c-mcp", tr("怎么接")))));
 }
 
 // ---------- 摘要关注点、总结写法（设置 → AI）：选模板或自己写、让 AI 改写、拿自己的记录预览 ----------
@@ -4298,9 +4298,9 @@ const STYLE_TPLS = [
 ];
 const TUNE = {
   focus: { key: "summary_focus", title: "摘要关注点", tpls: FOCUS_TPLS, cmd: "preview_focus",
-    ph: "用自己的话写想多记什么，比如「我提出的想法记原话」", note: "只影响以后写的摘要。预览会问一次模型。" },
+    ph: "比如「我提出的想法记原话」", note: "只影响以后写的摘要。预览用一次模型。" },
   style: { key: "summary_style", title: "总结写法", tpls: STYLE_TPLS, cmd: "preview_style",
-    ph: "用自己的话写想要什么样的总结，比如「像工作日报，不要名言」", note: "日、周、月总结共用，只影响以后写的总结。预览会问一次模型。" },
+    ph: "比如「像工作日报，不要名言」", note: "日、周、月总结共用，只影响以后写的。预览用一次模型。" },
 };
 /** 要求和自定义段跟某个模板一样没有（中英文两种写法都认） */
 const tplIs = (x, text, title) => (tr(x.text) === text || x.text === text) && (tr(x.title) === title || x.title === title);
@@ -4379,7 +4379,7 @@ function tuneDialog(kind) {
         const x = cur();
         let html;
         if (x.fixed) {
-          html = !x.key ? `<p class="tn-name">${esc(x.name)}</p><p class="note">${tr("不加要求，照 Beayy 原来的写法。")}</p>`
+          html = !x.key ? `<p class="tn-name">${esc(x.name)}</p>`
             : `<p class="tn-name">${esc(x.name)}</p>${md(x.text)}`
               + (x.title ? `<p class="more-k">${tr("单独一栏")}</p><p class="tn-desc"><b>${esc(x.title)}</b>　${esc(x.ask)}</p>` : "")
               + `<div class="tn-acts">${btn("tn-pre", tr("预览"))}${btn("tn-copy", tr("复制成我的模板"))}<span class="note" id="tn-state"></span></div>`;
@@ -4450,7 +4450,7 @@ function servicesRows(cf, st) {
   const L = SS.llm || {};
   const amap = cf.has_amap_key && cf.has_amap_js ? tr("Key 已存") : cf.has_amap_key ? tr("缺地图 Key") : tr("还没有 Key");
   const minutes = (sec) => tr("{n} 分钟", { n: numText(Math.round(sec / 60)) }), calls = (n) => tr("{n} 次", { n: numText(n) });
-  const asr = [asrOfficial ? tr("官方") : `${tr("自己的")} · <span class="mono">${esc(hostOf(cf.transcribe_server))}</span>`, asrOfficial ? officialDesc(L.asr, minutes) : "", tr("你叫「{name}」", { name: esc(cf.speaker_name) })].filter(Boolean).join(" · ")
+  const asr = [asrOfficial ? tr("官方") : `${tr("自己的")} · <span class="mono">${esc(hostOf(cf.transcribe_server))}</span>`, asrOfficial ? officialDesc(L.asr, minutes) : "", tr("你在对话里叫「{name}」", { name: esc(cf.speaker_name) })].filter(Boolean).join(" · ")
     + (st.cloud_sync ? `<br>${esc(st.cloud_sync)}` : "");
   // 说明都按「谁的 · 用的什么 · 状态」排
   const map = osm ? tr("OpenStreetMap · 免费，不用 Key") : [mapOfficial ? tr("官方") : tr("自己的"), tr("高德地图"), mapOfficial ? officialDesc(L.map, calls) : amap].filter(Boolean).join(" · ");
@@ -4490,19 +4490,19 @@ async function renderSettings() {
   if (tab === "general") {
     // 电脑上个人资料在左下角菜单里改；手机没有那个菜单，放这里
     body = (mobile ? section(tr("个人资料"), profileRow()) : "")
-      + group((mobile ? "" : setRow(tr("开机启动"), "", `<button class="mx-switch" role="switch" id="login" aria-checked="${!!st.login_item}" aria-label="${tr("开机启动")}"></button>`))
+      + group((mobile ? "" : setRow(tr("登录时自动启动"), "", `<button class="mx-switch" role="switch" id="login" aria-checked="${!!st.login_item}" aria-label="${tr("登录时自动启动")}"></button>`))
         + setRow(tr("主题"), "", `<div class="mx-seg" role="tablist" id="theme">${THEMES.map(([k, v]) => `<button role="tab" aria-selected="${k === theme}" class="${k === theme ? "is-on" : ""}" data-theme="${k}">${v}</button>`).join("")}</div>`)
         + setRow(tr("语言"), "", `<div class="mx-seg" role="tablist" id="lang">${LANGS.map(([k, v]) => `<button role="tab" aria-selected="${k === langPref}" class="${k === langPref ? "is-on" : ""}" data-lang="${k}">${v}</button>`).join("")}</div>`)
         + (mobile ? "" : setRow(tr("字体"), fontDesc(), smallBtn("font-edit", tr("更改")))))
       + (mobile ? section(tr("关于"), setRow(tr("版本"), esc(st.version || ""), "")) : aboutSection());
   } else if (tab === "record") {
     const pause = st.paused
-      ? setRow(tr("暂停记录"), st.paused_until ? tr("已暂停，到 {t} 自动继续", { t: hm(st.paused_until) }) : tr("已暂停，点继续才恢复"), smallBtn("pause-off", tr("继续")))
+      ? setRow(tr("暂停记录"), st.paused_until ? tr("已暂停，到 {t} 自动继续", { t: hm(st.paused_until) }) : tr("已暂停"), smallBtn("pause-off", tr("继续记录")))
       : setRow(tr("暂停记录"), "", smallBtn("pause-open", tr("暂停")));
-    const block = `<div class="block"><div><div class="mx-setting-name">${tr("不记录的 app")}</div><div class="mx-setting-desc">${tr("在前台时只记用了多久，不记内容")}</div></div>
+    const block = `<div class="block"><div><div class="mx-setting-name">${tr("只记时长的 app")}</div></div>
         ${cf.blocklist.length ? `<div class="mx-chips" id="chips">${cf.blocklist.map((b, i) => `<button class="mx-chip" data-i="${i}" title="${tr("移出")}">${esc(b)}${ICON.close}</button>`).join("")}</div>` : ""}
-        <div class="inline"><input class="mx-input mono" id="block-new" placeholder="${tr("app 名或 bundle id，比如 1Password")}" aria-label="${tr("不记录的 app")}"><button class="mx-btn mx-btn--secondary" id="block-add">${tr("加入")}</button></div></div>`;
-    const del = setRow(tr("删除最近记录"), SS.deleted != null ? tr("刚删掉 {n} 条", { n: SS.deleted }) : "", smallBtn("del-open", tr("删除")));
+        <div class="inline"><input class="mx-input mono" id="block-new" placeholder="${tr("app 名或 bundle id，比如 1Password")}" aria-label="${tr("只记时长的 app")}"><button class="mx-btn mx-btn--secondary" id="block-add">${tr("添加")}</button></div></div>`;
+    const del = setRow(tr("删除最近记录"), SS.deleted != null ? tr("刚删掉 {n} 条", { n: SS.deleted }) : "", smallBtn("del-open", tr("选时间段")));
     body = group(pause + block + del);
   } else if (tab === "ai") {
     body = aiBody(cf, st);
@@ -4624,7 +4624,7 @@ function phoneSection() {
   const ago = (iso) => (iso ? mdhm(iso) : tr("还没有"));
   // 安卓：读每个 app 的使用时长（系统设置里允许「使用情况访问权限」），读到的随账号同步给电脑
   if (n.android) return section(tr("这台手机"),
-    setRow(tr("使用情况"), n.usage ? "" : tr("在系统设置里允许 Beayy 读取使用情况"), `${pill(!!n.usage, n.usage ? tr("已允许") : tr("没允许"))}${n.usage ? "" : smallBtn("ph-usage", tr("去设置"))}`)
+    setRow(tr("读取每个 app 的使用时长"), "", `${pill(!!n.usage, n.usage ? tr("已允许") : tr("没允许"))}${n.usage ? "" : smallBtn("ph-usage", tr("去设置"))}`)
     + setRow(tr("上传"), `${tr("最近读 {t}", { t: ago(n.last_read) })}${n.last_error ? `<br>${esc(n.last_error)}` : ""}${n.logged_in ? "" : `<br>${tr("登录账号后开始上传。")}`}`, smallBtn("ph-usage-read", tr("现在读"), n.usage ? "" : "disabled")));
   const loc = { always: [true, tr("始终允许")], when_in_use: [false, tr("只在使用时")], denied: [false, tr("没允许")], not_determined: [false, tr("还没问过")] }[n.location] || [false, n.location];
   // 苹果健康：只读；苹果不告诉 app 给了哪些类型，改授权要去系统设置
@@ -4632,14 +4632,16 @@ function phoneSection() {
   const health = h.available === false ? "" : setRow(tr("苹果健康"),
     !h.asked ? tr("睡眠、步数、锻炼、心率、心情等全部类型，只读，传到你的电脑")
       : `${h.running ? tr("在读") : tr("最近读 {t}", { t: ago(h.last_run) })}${h.pending_days ? ` · ${tr("还有 {n} 天没传", { n: h.pending_days })}` : ""}${h.error ? `<br>${esc(h.error)}` : ""}<br>${tr("要改读哪些：系统设置 → 健康 → 数据访问与设备 → Beayy")}`,
-    (h.asked ? smallBtn("ph-health-read", tr("现在读"), h.running ? "disabled" : "") : smallBtn("ph-health", tr("连接"))) + (h.simulator ? smallBtn("ph-health-demo", tr("造演示数据")) : ""));
+    (h.asked ? smallBtn("ph-health-read", tr("现在读"), h.running ? "disabled" : "") : smallBtn("ph-health", tr("连上"))) + (h.simulator ? smallBtn("ph-health-demo", tr("造演示数据")) : ""));
+  const rec = n.pending || 0, stops = n.pending_place_days || 0;
+  const left = rec && stops ? tr("还有 {n} 段录音、{m} 天停留点没传", { n: rec, m: stops }) : rec ? tr("还有 {n} 段录音没传", { n: rec }) : stops ? tr("还有 {m} 天停留点没传", { m: stops }) : n.last_upload ? tr("都传完了") : "";
   return section(tr("这台手机"),
     setRow(tr("位置"), loc[0] ? (n.precise ? tr("记停留点用") : tr("「精确位置」关着，停留点会不准")) : tr("改成「始终」才能记停留点"), `${pill(loc[0] && n.precise, loc[1])}${loc[0] && n.precise ? "" : smallBtn("ph-settings", tr("去设置"))}`)
-    + setRow(tr("手表"), n.watch_recording ? `${tr("在录")}${n.watch_updated ? ` · ${tr("{t} 收到状态", { t: ago(n.watch_updated) })}` : ""}` : `${tr("没在录")}${n.watch_updated ? ` · ${tr("{t} 收到状态", { t: ago(n.watch_updated) })}` : ""}`, pill(!!n.watch_recording, n.watch_recording ? tr("在录") : tr("没在录")))
+    + setRow(tr("手表"), n.watch_updated ? tr("状态更新于 {t}", { t: ago(n.watch_updated) }) : "", pill(!!n.watch_recording, n.watch_recording ? tr("在录") : tr("没在录")))
     + setRow(tr("用这台 iPhone 录"), n.phone_recording ? tr("在录，{t} 开始", { t: ago(n.phone_since) }) : "", `<button class="mx-switch" role="switch" id="ph-rec" aria-checked="${!!n.phone_recording}" aria-label="${tr("用这台 iPhone 录")}"></button>`)
     + health
     + setRow(tr("本人声纹"), "", smallBtn("ph-voice", tr("录一段"), n.logged_in ? "" : "disabled"))
-    + setRow(tr("上传"), `${n.pending ? tr("还有 {n} 段录音", { n: n.pending }) : tr("录音都传完了")}${n.pending_place_days ? tr("、{n} 天停留点", { n: n.pending_place_days }) : ""}${tr("没传 · 最近 {t}", { t: ago(n.last_upload) })}${n.last_error ? `<br>${esc(n.last_error)}` : ""}${n.logged_in ? "" : `<br>${tr("登录账号后开始上传。")}`}`, smallBtn("ph-up", tr("现在传"))));
+    + setRow(tr("上传"), `${[left, n.last_upload ? tr("上次 {t}", { t: ago(n.last_upload) }) : ""].filter(Boolean).join(" · ")}${n.last_error ? `<br>${esc(n.last_error)}` : ""}${n.logged_in ? "" : `<br>${tr("登录账号后开始上传。")}`}`, smallBtn("ph-up", tr("现在传"))));
 }
 
 function bindPhone() {
@@ -4668,7 +4670,7 @@ function storageView(d) {
   const L = d.local, C = d.cloud, T = d.transcribe;
   const local = section(tr("本机存储"), setRow(tr("数据目录"), `<span class="mono">${esc((L.path || "").replace(/^\/Users\/[^/]+/, "~"))}</span> · ${tr("共 {size}", { size: bytesText(L.total) })}`, (S.status && S.status.mobile ? "" : smallBtn("open-dir", tr("在访达中打开"))))
     + table(L.items, [[tr("内容"), (r) => esc(trMsg(r.name))], [tr("大小"), (r) => bytesText(r.bytes), 1], [tr("留多久"), (r) => esc(trMsg(r.keep))]]));
-  const cloud = section(tr("同步服务存储"), C.error ? emptyInline(C.error)
+  const cloud = section(tr("存在 Beayy 服务上"), C.error ? emptyInline(C.error)
     : setRow(tr("地址"), `<span class="mono">${esc(hostOf(C.server))}</span> · ${tr("共 {size}", { size: bytesText(C.total) })}`, "")
       + table(C.items, [[tr("内容"), (r) => esc(trMsg(r.name))], [tr("块数"), (r) => numText(r.count), 1], [tr("大小"), (r) => bytesText(r.bytes), 1], [tr("留多久"), (r) => esc(trMsg(r.keep))]]));
   const jobs = T.jobs ? Object.entries(T.jobs).map(([k, n]) => `${{ queued: tr("排队"), running: tr("在转"), done: tr("转好待取"), failed: tr("失败") }[k] || k} ${n}`).join(tr("、")) : "";
@@ -4686,13 +4688,13 @@ function modelDialog() {
   let mode = cf.model_mode === "official" ? "official" : "custom", every = cf.summary_minutes || 10, picked = !!cf.summary_minutes_set;
   const showEvery = (el) => el.querySelectorAll("#md-every button").forEach((x) => { const on = +x.dataset.v === every; x.classList.toggle("is-on", on); x.setAttribute("aria-selected", on); });
   const L = SS.llm || {}, mobile = !!(S.status && S.status.mobile);
-  const state = L.error ? tr("要先登录 Beayy 账号。") : L.plan === "official" ? (!L.until ? tr("这个账号已开通。") : L.until < Date.now() ? tr("试用已结束，改用自己的网关。") : tr("试用到 {d}，之后改用自己的网关。", { d: mmdd(L.until) })) : L.plan === "stopped" ? tr("这个账号的官方服务已停用。") : tr("这个账号还没开通。");
+  const state = L.error ? tr("要先登录 Beayy 账号。") : L.plan === "official" ? (!L.until ? tr("这个账号已开通。") : L.until < Date.now() ? tr("试用已结束，改用自己的模型。") : tr("试用到 {d}，之后改用自己的模型。", { d: mmdd(L.until) })) : L.plan === "stopped" ? tr("这个账号的官方服务已停用。") : tr("这个账号还没开通。");
   openDialog({
     title: tr("模型"), ok: tr("保存"),
-    body: `<div class="mx-field"><div class="mx-seg" role="tablist" id="md-mode">${[["official", tr("官方")], ["custom", tr("自己的网关")]].map(([k, v]) => `<button role="tab" aria-selected="${k === mode}" class="${k === mode ? "is-on" : ""}" data-v="${k}">${v}</button>`).join("")}</div></div>
+    body: `<div class="mx-field"><div class="mx-seg" role="tablist" id="md-mode">${[["official", tr("官方")], ["custom", tr("自己的")]].map(([k, v]) => `<button role="tab" aria-selected="${k === mode}" class="${k === mode ? "is-on" : ""}" data-v="${k}">${v}</button>`).join("")}</div></div>
       <div id="md-official" ${mode === "official" ? "" : "hidden"}>${state ? `<p class="note">${esc(state)}</p>` : ""}</div>
       <div id="md-custom" class="stack" ${mode === "custom" ? "" : "hidden"}>`
-      + dlgField("gw", tr("网关地址"), { value: cf.gateway, mono: true, ph: cf.default_gateway, help: tr("兼容 OpenAI 接口，到 /v1 为止") })
+      + dlgField("gw", tr("接口地址"), { value: cf.gateway, mono: true, ph: cf.default_gateway, help: tr("兼容 OpenAI 接口，到 /v1 为止") })
       + dlgField("md", tr("模型"), { value: cf.model_segment, mono: true, ph: cf.default_model || tr("比如 gpt-4.1-mini"), help: tr("10 分钟摘要和日总结都用它。") })
       + dlgField("key", tr("密钥"), { type: "password", mono: true, ph: ks === "env" ? tr("在用环境变量里的") : ks ? KEEP : "sk-…", help: "" })
       + (cf.default_gateway ? `<button class="mx-btn mx-btn--text mx-btn--sm" style="align-self:flex-start" id="md-reset">${tr("恢复默认地址和模型")}</button>` : "") + `</div>`
@@ -4718,10 +4720,10 @@ function modelDialog() {
       if (picked && (every !== cf.summary_minutes || !cf.summary_minutes_set)) await saveSome({ summary_minutes: every });
       if (mode === "official") { await saveSome({ model_mode: "official" }); SS.llm = null; return renderSettings(); }
       const gw = dlgVal(el, "gw").replace(/\/+$/, ""), md = dlgVal(el, "md"), key = dlgVal(el, "key");
-      if (!isUrl(gw)) throw tr("网关地址要以 https:// 开头，比如 https://api.openai.com/v1");
+      if (!isUrl(gw)) throw tr("接口地址要以 https:// 开头，比如 https://api.openai.com/v1");
       if (!md) throw tr("填一个模型名。");
       await saveSome({ model_mode: "custom", gateway: gw, model_segment: md, model_daily: md });
-      if (key) { try { await call("set_api_key", { key }); } catch (x) { throw tr("地址和模型存好了，密钥没存进去：{err}", { err: x }); } S.settings = await call("get_settings"); }
+      if (key) { try { await call("set_api_key", { key }); } catch (x) { throw tr("地址和模型存好了，密钥没存进去，再存一次密钥：{err}", { err: x }); } S.settings = await call("get_settings"); }
       renderSettings();
     },
   });
@@ -4801,7 +4803,7 @@ function syncServerDialog(after) {
     title: tr("Beayy 服务"), ok: tr("保存"),
     body: `<div class="mx-field"><div class="mx-seg" role="tablist" id="sm-mode">${[["official", tr("官方")], ["custom", tr("自己部署的")]].map(([k, v]) => `<button role="tab" aria-selected="${k === mode}" class="${k === mode ? "is-on" : ""}" data-v="${k}">${v}</button>`).join("")}</div></div>
       <div id="sm-official" ${mode === "official" ? "" : "hidden"}></div>
-      <div id="sm-custom" class="stack" ${mode === "custom" ? "" : "hidden"}>${dlgField("ss", tr("地址"), { value: mode === "custom" ? cf.sync_server : "", mono: true, ph: "https://sync.example.com", help: tr("自己部署的服务端（app/server，Docker 一条命令）") })}</div>`,
+      <div id="sm-custom" class="stack" ${mode === "custom" ? "" : "hidden"}>${dlgField("ss", tr("地址"), { value: mode === "custom" ? cf.sync_server : "", mono: true, ph: "https://sync.example.com" })}</div>`,
     onOpen: (el) => {
       el.querySelector("#sm-mode").onclick = (e) => {
         const b = e.target.closest("[data-v]"); if (!b) return;
@@ -4821,7 +4823,7 @@ function syncServerDialog(after) {
 }
 
 /** 模型用量：最近 30 天每天的 token（输入＋输出），按用途分。官方模型的本月额度写在设置「AI」的模型那一行 */
-const USE_KINDS = { money: tr("钱"), segment: tr("10 分钟摘要"), hourly: tr("小时摘要"), daily: tr("日总结"), weekly: tr("周总结"), monthly: tr("月总结"), tag: tr("补标签"), alias: tr("项目归并"), portrait: tr("画像"), portrait_backfill: tr("画像补算"), other: tr("其他") };
+const USE_KINDS = { money: tr("收支"), segment: tr("10 分钟摘要"), hourly: tr("小时摘要"), daily: tr("日总结"), weekly: tr("周总结"), monthly: tr("月总结"), tag: tr("整理标签"), alias: tr("合并项目"), portrait: tr("画像"), portrait_backfill: tr("以前的画像"), other: tr("其他") };
 async function usageDialog() {
   let u;
   try { u = await call("llm_usage"); } catch (x) { return alert(String(x)); }
@@ -4855,7 +4857,7 @@ function mcpDialog() {
     title: tr("接到 AI 里"), cancel: tr("关闭"), ok: null,
     body: ``
       + block("mcp-cli", "Claude Code", tr("在终端里运行"), cli)
-      + block("mcp-json", tr("Claude 桌面版、Cursor"), tr("写进配置文件（Claude 桌面版：设置 → 开发者 → 编辑配置；Cursor：设置 → MCP），重启后生效"), conf)
+      + block("mcp-json", tr("Claude 桌面版、Cursor"), `${tr("Claude 桌面版：设置 → 开发者 → 编辑配置")}<br>${tr("Cursor：设置 → MCP")}<br>${tr("粘进去，重启后生效")}`, conf)
       ,
     onOpen: (el) => el.querySelectorAll("[data-copy]").forEach((b) => (b.onclick = async () => {
       try { await navigator.clipboard.writeText(el.querySelector("#" + b.dataset.copy).textContent); b.textContent = tr("已复制"); } catch (x) { b.textContent = tr("手动复制"); }
@@ -4873,7 +4875,7 @@ async function renderOnboarding() {
   const st = (S.status = await call("get_status"));
   S.sync = await call("sync_status").catch(() => S.sync || {});
   const perm = st.permissions || {};
-  const steps = [tr("这是什么"), tr("授权"), tr("模型"), tr("同步")];
+  const steps = [tr("记什么"), tr("授权"), tr("模型"), tr("同步")];
   // 官方模型要一个 Beayy 账号：在这一步就注册或登录（只为官方服务，同步下一步另选）
   const who = S.sync.service_email || (syncWay(S.sync) === "server" && S.sync.email);
   const dots = `<div class="ob-steps">${steps.map((x, i) => `<span class="${i === OB.step ? "is-on" : i < OB.step ? "done" : ""}">${i + 1}. ${x}</span>`).join("")}</div>`;
@@ -4881,10 +4883,11 @@ async function renderOnboarding() {
     <span class="mx-status mx-status--${perm[kind] ? "ok" : "warn"}">${perm[kind] ? tr("已授权") : tr("未授权")}</span>${perm[kind] ? "" : `<button class="mx-btn mx-btn--secondary mx-btn--sm" data-perm="${kind}">${tr("去授权")}</button>`}</div>`;
   const msg = (OB.err ? `<div class="mx-field-error">${esc(OB.err)}</div>` : "") + (OB.msg ? `<p class="note">${esc(OB.msg)}</p>` : "");
   const body = [
-    `<h1 class="ob-title">Be Authentic. Your Yesterdays.</h1>
+    `<h1 class="ob-title">${tr("Beayy 会记下这些")}</h1>
      <div class="ob-list">
-       <div><b>${tr("记什么")}</b><span>${tr("电脑上的应用、窗口、输入和屏幕文字；手机上每个 app 的时长。密码框不记。")}</span></div>
-       <div><b>${tr("存在哪")}</b><span>${tr("这台电脑。写摘要时发给你选的模型。")}</span></div>
+       <div><b>${tr("电脑")}</b><span>${tr("应用、窗口、打的字和屏幕文字，密码框不记")}</span></div>
+       <div><b>${tr("手机")}</b><span>${tr("每个 app 用了多久")}</span></div>
+       <div><b>${tr("存在哪")}</b><span>${tr("记录存在这台电脑上。写摘要时，会把要用的记录发给你选的模型。")}</span></div>
      </div>`,
     IS_WIN ? `<h2>${tr("授权")}</h2><p class="ob-lead">${tr("Windows 上不用授权。杀毒软件拦键盘监听时，放行 Beayy。")}</p>`
     : `<h2>${tr("授权")}</h2>
@@ -4892,14 +4895,14 @@ async function renderOnboarding() {
      ${permRow("input_monitoring", tr("输入监控"), tr("判断你在打字还是程序在操作"))}
      ${permRow("full_disk_access", tr("完全磁盘访问（可选）"), `${tr("读取 iPhone 的屏幕使用时间")} · ${howto("screentime", tr("怎么设置"))}`)}`,
     `<h2>${tr("模型")}</h2>
-     <div class="mx-seg" role="tablist" id="ob-mode" style="margin-bottom:var(--space-4)">${[["official", tr("用官方")], ["custom", tr("自己的网关")]].map(([k, v]) => `<button role="tab" aria-selected="${k === OB.mode}" class="${k === OB.mode ? "is-on" : ""}" data-v="${k}">${v}</button>`).join("")}</div>
+     <div class="mx-seg" role="tablist" id="ob-mode" style="margin-bottom:var(--space-4)">${[["official", tr("官方")], ["custom", tr("自己的")]].map(([k, v]) => `<button role="tab" aria-selected="${k === OB.mode}" class="${k === OB.mode ? "is-on" : ""}" data-v="${k}">${v}</button>`).join("")}</div>
      ${OB.mode === "official" ? (who ? `<p class="note">${tr("已登录 {email}", { email: esc(who) })}</p>`
        : `<div class="btns sync-btns"><button class="mx-btn mx-btn--secondary" id="ob-signup">${tr("注册")}</button><button class="mx-btn mx-btn--text" id="ob-login">${tr("已有账号，登录")}</button></div>`) : `<div class="stack"><div class="mx-field"><label for="ob-gw">${tr("接口地址")}</label><input class="mx-input mono" id="ob-gw" value="${esc(S.draft.gateway || "https://api.openai.com/v1")}"></div>
        <div class="mx-field"><label for="ob-model">${tr("模型名")}</label><input class="mx-input mono" id="ob-model" value="${esc(S.draft.model_segment || "")}" placeholder="${tr("比如 gpt-4.1-mini")}"></div>
        <div class="mx-field"><label for="ob-key">${tr("密钥")}</label><input class="mx-input mono" id="ob-key" type="password" autocomplete="off" placeholder="${S.settings.has_api_key ? tr("已经存过一把，不改就留空") : "sk-…"}"></div>
        <div class="btns sync-btns"><button class="mx-btn mx-btn--secondary mx-btn--sm" id="ob-test" ${OB.busy ? "disabled" : ""}>${OB.busy ? tr("测试中…") : tr("存下并测试一下")}</button></div></div>`}`,
     `<h2>${tr("同步")}</h2>
-     <div class="btns sync-btns"><button class="mx-btn mx-btn--secondary" id="ob-account">${tr("选同步方式")}</button></div>`,
+     ${setRow(wayName(syncWay(S.sync)), "", smallBtn("ob-account", tr("更改")))}`,
   ][OB.step];
   const last = OB.step === steps.length - 1;
   $app.innerHTML = `<div class="ob">${dots}<div class="ob-body">${illus(["day", "key", "notebook", "sync"][OB.step])}${body}${msg}</div>

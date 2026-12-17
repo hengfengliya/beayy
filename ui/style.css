@@ -695,7 +695,7 @@ a.mx-btn { text-decoration: none; }
 .ob-steps { display: flex; gap: var(--space-4); font-size: 12px; color: var(--ink-4); }
 .ob-steps .is-on { color: var(--ink); font-weight: 500; }
 .ob-steps .done { color: var(--ink-3); }
-.ob-title { margin: 0; font-size: 26px; line-height: 34px; font-weight: 600; }
+.ob-title { margin: 0 0 var(--space-5); font-size: 26px; line-height: 34px; font-weight: 600; }
 .ob .mx-illus { margin: 0 0 var(--space-4); }
 .mx-dialog .mx-illus--sm { margin: 0 auto; }
 .ob h2 { margin: 0 0 var(--space-2); font-size: 20px; font-weight: 600; }
@@ -975,7 +975,6 @@ a.mx-btn { text-decoration: none; }
 /* 字体（设置 → 通用 → 字体）：切换两处字体、预览、搜索、列表（每个字体用它自己写名字） */
 .fp-kind { align-self: flex-start; }
 .fp-preview { padding: 12px 16px; border-radius: var(--radius-lg); background: var(--sunken); font-size: 16px; line-height: 24px; color: var(--ink); overflow-wrap: anywhere; }
-.fp-how { margin: 0; color: var(--ink-3); }
 .fp-list { display: flex; flex-direction: column; gap: 1px; height: 248px; overflow: auto; padding: 4px; border: 1px solid var(--line); border-radius: var(--radius-md); }
 .fp-item { display: flex; flex: none; align-items: center; gap: var(--space-2); width: 100%; height: var(--control-md); padding: 0 8px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--ink); text-align: left; cursor: pointer;
   content-visibility: auto; contain-intrinsic-size: auto 32px; }  /* 几百个字体：只画看得见的几行 */
@@ -1065,7 +1064,6 @@ ol.up-notes li::before { content: counter(up) "."; position: absolute; left: 0; 
 .me-dim:has(.me-dim-main:hover), .me-dim.is-sel { background: var(--hover); }
 .me-dim.is-sel { background: var(--selected); }
 .me-dim.none { padding: 20px 22px 18px; gap: 6px; }
-.me-dim .lab { display: flex; justify-content: space-between; align-items: baseline; font-size: 12.5px; color: var(--ink-3); }
 .me-dim .val { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--space-4); margin-top: 2px; }
 .me-dim .num { font: 500 30px/1.1 var(--font-sans); font-variant-numeric: tabular-nums; letter-spacing: -0.02em; color: var(--ink); white-space: nowrap; }
 .me-dim.none .num { color: var(--ink-4); }
@@ -1075,8 +1073,6 @@ ol.up-notes li::before { content: counter(up) "."; position: absolute; left: 0; 
 .me-dim .delta.off { color: var(--warn-ink); }
 .me-dim .say { font-size: 14px; line-height: 1.6; color: var(--ink-2); margin: 6px 0 0; padding: 0 22px 18px; text-align: left; }
 .me-dim.none .say { padding: 0; }
-.me-dim .say-btn { border: 0; background: none; font: inherit; font-size: 14px; cursor: pointer; }
-.me-dim .say-btn:hover { color: var(--ink); text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 3px; }
 .me-dim-main + .say:not(.say-btn) { padding-bottom: 18px; }
 .me-dim-main:only-child { padding-bottom: 18px; }
 .me-spark { width: 150px; height: 40px; flex: none; overflow: visible; }
@@ -1183,8 +1179,6 @@ ol.up-notes li::before { content: counter(up) "."; position: absolute; left: 0; 
 
 /* 没数据的维度：一行入口 */
 .me-gaps { margin: var(--space-4) 0 0; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 13px; color: var(--ink-3); }
-.me-gaps > span { margin-right: 4px; }
-.me-gap { padding: 4px 10px; border: 1px dashed var(--line-strong); border-radius: 999px; color: var(--ink-2); text-decoration: none; }
-a.me-gap:hover { border-style: solid; color: var(--ink); }
-.me-gap.off { color: var(--ink-4); }
+.me-gap { background: none; font: inherit; cursor: pointer; padding: 4px 10px; border: 1px dashed var(--line-strong); border-radius: 999px; color: var(--ink-2); text-decoration: none; }
+.me-gap:hover { border-style: solid; color: var(--ink); }
 .me-gen-row { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }

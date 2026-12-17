@@ -166,7 +166,7 @@ struct PlaceStrip: View {
                 }
             }
             if let talks {
-                row(tr("说话")) { x, w, _ in
+                row(tr("对话")) { x, w, _ in
                     ZStack(alignment: .leading) {
                         RoundedRectangle(cornerRadius: 2).fill(Theme.track).frame(width: today ? x(now) : w)
                         ForEach(Array(talks.enumerated()), id: \.offset) { _, t in

@@ -67,7 +67,7 @@ final class Places: NSObject, ObservableObject, CLLocationManagerDelegate {
     var authText: String {
         switch auth {
         case .authorizedAlways: return tr("始终允许")
-        case .authorizedWhenInUse: return tr("使用期间（要改成始终）")
+        case .authorizedWhenInUse: return tr("使用期间（不打开 app 也要记停留点，就改成始终）")
         case .denied: return tr("不允许")
         case .restricted: return tr("受限")
         default: return tr("还没问")

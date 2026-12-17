@@ -764,15 +764,15 @@ mock = {
                                  {"name": "老街面馆", "city": "云溪市", "district": "高新区", "count": 12, "sec": 12 * 2700, "last": (TODAY - timedelta(days=3)).isoformat()}]},
     "list_place_labels": [],
     "storage_stats": {"local": {"path": "/Users/demo/Library/Application Support/Beayy", "total": 214_600_000, "items": [
-        {"key": "computer", "name": "电脑记录", "bytes": 190_100_000, "keep": "长期"}, {"key": "summaries", "name": "10 分钟摘要", "bytes": 3_400_000, "keep": "长期"},
-        {"key": "phone", "name": "手机使用和停留点", "bytes": 6_100_000, "keep": "长期"}, {"key": "daily", "name": "日、周、月总结", "bytes": 420_000, "keep": "长期"},
-        {"key": "places", "name": "地点缓存", "bytes": 60_000, "keep": "长期"}, {"key": "other", "name": "其他", "bytes": 14_500_000, "keep": "长期"}]},
+        {"key": "computer", "name": "电脑记录", "bytes": 190_100_000, "keep": "一直留着"}, {"key": "summaries", "name": "10 分钟摘要", "bytes": 3_400_000, "keep": "一直留着"},
+        {"key": "phone", "name": "手机使用和停留点", "bytes": 6_100_000, "keep": "一直留着"}, {"key": "daily", "name": "日、周、月总结", "bytes": 420_000, "keep": "一直留着"},
+        {"key": "places", "name": "地点缓存", "bytes": 60_000, "keep": "一直留着"}, {"key": "other", "name": "其他", "bytes": 14_500_000, "keep": "一直留着"}]},
         "cloud": {"server": "https://sync.beayy.com", "total": 31_200_000, "items": [
-            {"key": "segment", "name": "电脑和手机记录", "count": 3480, "bytes": 29_800_000, "oldest": None, "keep": "长期"},
-            {"key": "summary", "name": "10 分钟摘要", "count": 1630, "bytes": 1_200_000, "oldest": None, "keep": "长期"},
-            {"key": "daily", "name": "日、周、月总结", "count": 46, "bytes": 190_000, "oldest": None, "keep": "长期"},
-            {"key": "account", "name": "账号设置", "count": 2, "bytes": 2000, "oldest": None, "keep": "长期"}]},
-        "transcribe": {"server": "https://audio.beayy.com", "jobs": {}, "bytes": 0, "keep": "音频转完就删，结果取走就删，没取走的最多 7 天"},
+            {"key": "segment", "name": "电脑和手机记录", "count": 3480, "bytes": 29_800_000, "oldest": None, "keep": "一直留着"},
+            {"key": "summary", "name": "10 分钟摘要", "count": 1630, "bytes": 1_200_000, "oldest": None, "keep": "一直留着"},
+            {"key": "daily", "name": "日、周、月总结", "count": 46, "bytes": 190_000, "oldest": None, "keep": "一直留着"},
+            {"key": "account", "name": "账号设置", "count": 2, "bytes": 2000, "oldest": None, "keep": "一直留着"}]},
+        "transcribe": {"server": "https://audio.beayy.com", "jobs": {}, "bytes": 0, "keep": "录音转写完就删；文字取走就删，没取走最多留 7 天"},
         "repo": None, "at": int(NOW.timestamp() * 1000)},
 }
 # 设备详情 · 事件：本机最近几分钟
@@ -1102,10 +1102,10 @@ def make_me():
 
     def type16(rules_ok=True):
         axes = [
-            {"key": "time", "name": "时段", "sides": [["N", "夜"], ["D", "昼"]], "side": "N", "tests": [test("rhythm.past_midnight_share", "过了 0 点才停的天", "ratio", 0.64, 0.5)]},
-            {"key": "focus", "name": "专注", "sides": [["D", "深"], ["W", "广"]], "side": "D", "tests": [test("focus.deep_blocks", "整段专注", "count", 2.6, 1.5)]},
-            {"key": "rhythm", "name": "节律", "sides": [["S", "稳"], ["V", "变"]], "side": "V", "tests": [test("rhythm.sleep_onset_sd", "入睡的早晚差", "min", 58, 45, True)]},
-            {"key": "rules", "name": "规矩", "sides": [["K", "守"], ["F", "随"]], "side": "K", "tests": [test("rules.kept_ratio", "守住的规矩", "ratio", 0.72, 0.7)]},
+            {"key": "time", "name": "时段", "sides": [["N", "夜里"], ["D", "白天"]], "side": "N", "tests": [test("rhythm.past_midnight_share", "过了 0 点才停的天数占比", "ratio", 0.64, 0.5)]},
+            {"key": "focus", "name": "专注", "sides": [["D", "专一"], ["W", "多线"]], "side": "D", "tests": [test("focus.deep_blocks", "整段专注", "count", 2.6, 1.5)]},
+            {"key": "rhythm", "name": "节律", "sides": [["S", "规律"], ["V", "多变"]], "side": "V", "tests": [test("rhythm.sleep_onset_sd", "入睡的早晚差", "min", 58, 45, True)]},
+            {"key": "rules", "name": "规矩", "sides": [["K", "守规矩"], ["F", "随性"]], "side": "K", "tests": [test("rules.kept_ratio", "守住的规矩", "ratio", 0.72, 0.7)]},
         ]
         if rules_ok:
             return {"code": "NDVK", "name": "夜航船长", "candidates": [], "axes": axes}
@@ -1131,7 +1131,7 @@ def make_me():
           [ev("2026-10-09", "hour", quote="翻了三篇讲积分体系的文章"), ev("2026-10-22", "done", quote="自己把等级算法推了一遍")], "2026-08", 3),
         O("cafe-saturday", "place", "change", "周六上午去街角咖啡写《雾港》，4 个周六去了 3 个，每次待两小时以上。", 0.74,
           [ev("2026-10-10", "metric", metric="place.out_share", value=0.42), ev("2026-10-17", "line", quote="在咖啡馆写了两个半小时"), ev("2026-10-24", "metric", metric="place.out_share", value=0.4)], "2026-10", 1),
-        O("focus-gap", "rules", "contradiction", "「方向」里把《雾港》写成第一重点，实际投入排第三，只占 7%。", 0.7,
+        O("focus-gap", "rules", "contradiction", "嘴上说《雾港》最要紧，实际投入排第三，只占 7%。", 0.7,
           [ev("2026-10", "metric", metric="time.projects[《雾港》]", value=0.07), ev("2026-10", "rule", quote="《雾港》是这个季度最重要的事")], "2026-10", 1),
         O("tiers-topic", "interest", "topic", "反复在想「会员等级怎么算才公平」，这个月有 6 天的摘要提到它。", 0.66,
           [ev("2026-10-09", "hour", quote="会员等级怎么算才公平"), ev("2026-10-16", "done", quote="把等级和积分的关系画成了一张表")], "2026-10", 1),

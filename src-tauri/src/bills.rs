@@ -567,7 +567,7 @@ pub fn delete_bill_import(format: String, export: String) -> Result<Value, Strin
     let i = imps.iter().position(|x| x.format == format && x.export == export).ok_or("找不到这份账单")?;
     let gone = imps.remove(i);
     if let Some(x) = imps.iter().find(|x| !has_file(x)) {
-        return Err(format!("「{}」没存原文件，删了这份没法重算：先把它再导一次", x.file));
+        return Err(format!("删不了：重算要用「{}」的原文件，当时没存。先把那个文件再导一次", x.file));
     }
     let before = load(&store_path()).len();
     let mut all = BTreeMap::new();
