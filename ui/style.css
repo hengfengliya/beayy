@@ -1187,3 +1187,4 @@ ol.up-notes li::before { content: counter(up) "."; position: absolute; left: 0; 
 .me-gap { padding: 4px 10px; border: 1px dashed var(--line-strong); border-radius: 999px; color: var(--ink-2); text-decoration: none; }
 a.me-gap:hover { border-style: solid; color: var(--ink); }
 .me-gap.off { color: var(--ink-4); }
+.me-gen-row { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }

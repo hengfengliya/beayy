@@ -268,6 +268,7 @@ fn main() {
   --mcp                      MCP server on stdio (read-only)
   --portrait [KEY]           write a portrait: YYYY-MM, YYYY-Www or YYYY
   --portrait-material [KEY]  print what the model would read
+  --profile-backfill         write every missing past portrait, oldest first
   --profile-rebuild [DATE]   recompute metrics from DATE
   --profile-dump [KEY]       print the Me page data as JSON
   --daily catch-up           write missing daily summaries
@@ -297,6 +298,10 @@ fn main() {
     }
     if let Some(code) = sync::cli(&args) {
         std::process::exit(code);
+    }
+    if args.get(1).map(|a| a == "--profile-backfill").unwrap_or(false) {
+        profile::backfill_all();
+        return;
     }
     if args.get(1).map(|a| a == "--profile-rebuild").unwrap_or(false) {
         // 画像指标：把历史全部补算（可给起始日 YYYY-MM-DD），写 <数据根>/profile/metrics/

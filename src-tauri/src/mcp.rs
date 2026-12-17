@@ -17,10 +17,12 @@ fn tools() -> Value {
          "inputSchema": {"type": "object", "properties": {"query": {"type": "string"}, "days": {"type": "integer", "description": "默认 30"}, "limit": {"type": "integer", "description": "默认 20"}}, "required": ["query"]}},
         {"name": "get_rules_and_projects", "description": "规矩，和项目（领域、累计时长）",
          "inputSchema": {"type": "object", "properties": {}}},
-        {"name": "get_portrait", "description": "一期画像：一句话、16 型（判不了的轴是 _）、观察（特质、变化、话题；置信度、连续期数）、大五倾向和问卷自评、可选的期",
+        {"name": "get_portrait", "description": "一期画像：一句话、16 型（判不了的轴是 _）、观察（特质、变化、话题；置信度、连续期数）、大五倾向和问卷自评",
          "inputSchema": {"type": "object", "properties": {
             "key": {"type": "string", "description": "YYYY-MM、YYYY-Www 或 YYYY，默认最新一期"},
-            "evidence": {"type": "boolean", "description": "观察带证据，默认 false"}}}}
+            "evidence": {"type": "boolean", "description": "观察带证据，默认 false"}}}},
+        {"name": "list_portraits", "description": "有画像的期，新的在前：key、kind、from、to、code（16 型）、line",
+         "inputSchema": {"type": "object", "properties": {"kind": {"type": "string", "enum": ["week", "month", "year"], "description": "默认全部"}}}}
     ])
 }
 
@@ -108,10 +110,15 @@ fn call(name: &str, args: &Value) -> Result<Value, String> {
                 "observations": obs,
                 "traits": traits,
                 "self_report": if p["bigfive"]["self"].is_null() { Value::Null } else { json!({"self": p["bigfive"]["self"], "compare": p["bigfive"]["compare"], "quiz_at": p["bigfive"]["quiz_at"]}) },
-                "periods": crate::profile::list_portraits().as_array().cloned().unwrap_or_default().into_iter()
-                    .map(|x| json!({"key": x["key"], "line": x["line"]})).collect::<Vec<_>>(),
             });
             Ok(text(serde_json::to_string_pretty(&out).unwrap()))
+        }
+        "list_portraits" => {
+            let kind = args["kind"].as_str().filter(|k| !k.is_empty());
+            let list: Vec<Value> = crate::profile::list_portraits().as_array().cloned().unwrap_or_default().into_iter()
+                .filter(|x| kind.map(|k| x["kind"] == k).unwrap_or(true))
+                .map(|x| json!({"key": x["key"], "kind": x["kind"], "from": x["from"], "to": x["to"], "code": x["code"], "line": x["line"]})).collect();
+            Ok(text(serde_json::to_string_pretty(&list).unwrap()))
         }
         "get_rules_and_projects" => Ok(text(serde_json::to_string_pretty(&json!({"rules": crate::data::get_rules(), "projects": crate::data::list_projects()})).unwrap())),
         _ => Err(format!("没有这个工具：{name}")),

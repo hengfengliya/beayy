@@ -73,6 +73,8 @@ LLM_MODEL = os.environ.get("BEAYY_LLM_MODEL", "")
 # 画像（「我」页）：不算进每月模型额度，单独一个防滥用上限（每账号每月 token，0＝不限）；可以单配一个模型，不配跟 BEAYY_LLM_MODEL
 PORTRAIT_MODEL = os.environ.get("BEAYY_PORTRAIT_MODEL", "")
 PORTRAIT_CAP = int(os.environ.get("BEAYY_PORTRAIT_TOKENS", "200000") or 0)
+# 补历史画像：每账号一次性的额度（不按月清零，0＝不限），不占每月模型额度，也不占画像的每月上限
+BACKFILL_CAP = int(os.environ.get("BEAYY_PORTRAIT_BACKFILL_TOKENS", "500000") or 0)
 AMAP_JS_KEY = os.environ.get("BEAYY_AMAP_JS_KEY", "")
 AMAP_JS_CODE = os.environ.get("BEAYY_AMAP_JS_CODE", "")
 # 这台服务对外的地址（能缩放的地图要从这里中转安全密钥）；不填就按请求的地址算（反向代理要带 X-Forwarded-Proto）
@@ -92,7 +94,7 @@ MAX_BLOB = 50 * 1024 * 1024
 KDF = {"alg": "argon2id", "m": 65536, "t": 3, "p": 1}
 # 录音块（audio.<段 id>）的兜底期限：电脑转写完 7 天后自己删；电脑关机太久没转的，到这个天数服务器删
 AUDIO_MAX_DAYS = 30
-SERVICE_NAMES = {"llm": "模型", "asr": "转写", "map": "地图", "portrait": "画像"}
+SERVICE_NAMES = {"llm": "模型", "asr": "转写", "map": "地图", "portrait": "画像", "portrait_backfill": "画像"}
 QUOTA_COL = {"llm": "llm_quota", "asr": "asr_quota", "map": "map_quota"}
 LLM_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
@@ -355,7 +357,14 @@ def quota(user: str, service: str, need: int = 0) -> dict:
             return {"error": "这个账号的官方服务已停用", "status": 403}
         if u["llm_until"] and now_ms() > u["llm_until"]:
             return {"error": "官方服务试用已结束：在设置 → AI → 模型里改用自己的", "status": 403}
-        # 画像：开通了官方模型就能用，不占模型额度，只看防滥用上限
+        # 画像：开通了官方模型就能用，不占模型额度，只看防滥用上限；补历史看一次性额度（所有月份加起来）
+        if service == "portrait_backfill":
+            if (u["llm_quota"] or 0) < 0:
+                return {"error": "这个账号没开通官方模型：联系管理员开通，或在设置里改用自己的", "status": 403}
+            total = c.execute("SELECT COALESCE(SUM(used), 0) FROM usage WHERE user = ? AND service = 'portrait_backfill'", (user,)).fetchone()[0]
+            if BACKFILL_CAP and total + need > BACKFILL_CAP:
+                return {"error": "补历史画像的额度用完了", "status": 429}
+            return {"plan": u["llm_plan"], "used": total, "quota": BACKFILL_CAP}
         portrait = service == "portrait"
         used = usage_of(c, user).get(service, 0)
         q = u["llm_quota"] or 0 if portrait else u[QUOTA_COL[service]] or 0
@@ -752,14 +761,14 @@ async def llm(request: Request):
         return json_resp({"error": "服务器没配官方模型"}, 503)
     b = await body_json(request)
     # 客户端带 kind＝这次干什么用（新版才带；旧版不带，照常算模型额度）。画像单独记账、可以单配模型
-    service = "portrait" if b.get("kind") == "portrait" else "llm"
+    service = b.get("kind") if b.get("kind") in ("portrait", "portrait_backfill") else "llm"
     if not isinstance(b.get("messages"), list) or not b["messages"]:
         return json_resp({"error": "缺 messages"}, 400)
-    q = quota(who["user"], service, estimate_tokens(b) if service == "portrait" else 0)
+    q = quota(who["user"], service, estimate_tokens(b) if service != "llm" else 0)
     if "error" in q:
         return json_resp({"error": q["error"]}, q["status"])
     # 只放行默认模型和这几个参数，别的不转
-    model = (PORTRAIT_MODEL if service == "portrait" else "") or LLM_MODEL or b.get("model")
+    model = (PORTRAIT_MODEL if service != "llm" else "") or LLM_MODEL or b.get("model")
     out = {"model": model, "messages": b["messages"], "stream": False}
     for k in ("temperature", "max_tokens", "response_format"):
         if k in b:

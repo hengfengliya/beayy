@@ -84,9 +84,10 @@ fn next_dawn_phone(date: NaiveDate) -> Vec<Value> {
     crate::data::phone_of(next).and_then(|p| p["sessions"].as_array().cloned()).unwrap_or_default()
 }
 
-/// 最早有记录的那天（今天页列出来的日子里最早的）
+/// 最早有记录的那天：今天页列出来的日子、苹果健康、手机屏幕使用时间里最早的（装 Beayy 以前的也算）
 fn first_day() -> Option<NaiveDate> {
-    crate::data::list_days().iter().filter_map(|d| NaiveDate::parse_from_str(d["date"].as_str()?, "%Y-%m-%d").ok()).min()
+    let listed = crate::data::list_days().iter().filter_map(|d| NaiveDate::parse_from_str(d["date"].as_str()?, "%Y-%m-%d").ok()).min();
+    [listed, crate::health::first_day(), crate::data::phone_first_day()].into_iter().flatten().min()
 }
 
 /// 补算 [from, 今天]（from 默认最早有记录的那天）
@@ -138,13 +139,14 @@ fn day_text(date: NaiveDate, m: &bp::DayMetrics) -> DayText {
 }
 
 /// 从 since 起记下的「画像」用量合计 {in, out, calls}
+/// 画像的用量（portrait、portrait_backfill 都算）
 fn usage_since(since: DateTime<Utc>) -> Value {
     let (mut i, mut o, mut n) = (0, 0, 0);
     let p = beayy_core::default_root().join("logs").join("llm_usage.jsonl");
     for line in std::fs::read_to_string(p).unwrap_or_default().lines() {
         let Ok(v) = serde_json::from_str::<Value>(line) else { continue };
         let at = v["at"].as_str().and_then(|t| DateTime::parse_from_rfc3339(t).ok()).map(|t| t.with_timezone(&Utc));
-        if v["kind"] == "portrait" && at.map(|t| t >= since).unwrap_or(false) {
+        if v["kind"].as_str().map(|k| k.starts_with("portrait")).unwrap_or(false) && at.map(|t| t >= since).unwrap_or(false) {
             i += v["in"].as_i64().unwrap_or(0);
             o += v["out"].as_i64().unwrap_or(0);
             n += 1;
@@ -213,6 +215,11 @@ pub fn material_of(key: &str) -> Result<String, String> {
 
 /// 出一期的画像：拼材料、问模型、校验、存一版新的
 pub fn generate(key: &str) -> Result<Portrait, String> {
+    generate_as(key, "portrait")
+}
+
+/// kind：portrait（按时出、手动出）或 portrait_backfill（补历史，单独记账）
+fn generate_as(key: &str, kind: &str) -> Result<Portrait, String> {
     let Prepared { p, pm, days, texts, prev, feedback, bigfive, user, tokens } = prepare(key)?;
     let root = beayy_core::data_root();
     let p1 = p.prev();
@@ -220,7 +227,7 @@ pub fn generate(key: &str) -> Result<Portrait, String> {
     let lang = sm.out_lang().to_string();
     let system = if lang == "en" { format!("{}\n{}", pt::PROMPT, pt::EN_PROMPT) } else { pt::PROMPT.to_string() };
     let t0 = Utc::now();
-    let answer = sm.ask_as("portrait", &system, &user);
+    let answer = sm.ask_as(kind, &system, &user);
     let answer = answer.inspect_err(|e| portrait_log(&format!("{key}：{e}")))?;
     let (line, obs) = pt::parse_answer(&answer);
     let cx = pt::Check { pm: &pm, days: &days, texts: &texts };
@@ -234,7 +241,7 @@ pub fn generate(key: &str) -> Result<Portrait, String> {
         review_system += "\n输出语言：英文。line 和 text 用英文写，对用户用 you。";
     }
     let t1 = Utc::now();
-    let reviewed = sm.ask_as("portrait", &review_system, &pt::review_material(&head, &line, &observations));
+    let reviewed = sm.ask_as(kind, &review_system, &pt::review_material(&head, &line, &observations));
     let review_usage = usage_since(t1);
     let (line, observations) = match reviewed {
         Ok(j) => {
@@ -301,29 +308,69 @@ fn due(p: &bp::Period, days: &BTreeMap<NaiveDate, bp::DayMetrics>, st: &Value, t
     }
 }
 
-/// 补出画像（日总结、周总结、月总结都补完以后才轮到它）：数据满 7 天出第一份周画像；之后每周一出上周的，
-/// 每月 1 日出上月的，1 月 1 日出去年的。一轮最多出一份；返回这轮试着出了几份
-pub fn catch_up(today: NaiveDate) -> usize {
+/// 一期至少要几天有数据才出画像
+fn min_days(k: bp::PeriodKind) -> usize {
+    match k {
+        bp::PeriodKind::Week => 4,
+        bp::PeriodKind::Month => 7,
+        bp::PeriodKind::Year => 30,
+    }
+}
+
+/// 自动补多远：近 12 个月（苹果健康可能有好几年，全补会把一次性额度花在最老的几年上）；更早的期在「我」页点「生成」
+const BACKFILL_MONTHS: u32 = 12;
+/// 指标算多远（近 12 期的折线和「平时」要用到更早的）
+const HISTORY_DAYS: i64 = 730;
+
+/// 补历史要出的期，从旧到新：近 12 个月里有数据的每个月、碰到的每一年（今年也算），最近 8 个过完的周；已经有画像的不算
+fn backfill_todo(days: &BTreeMap<NaiveDate, bp::DayMetrics>, st: &Value, today: NaiveDate) -> Vec<bp::Period> {
+    let Some(first) = days.keys().next().copied() else { return vec![] };
+    let first = first.max(today.checked_sub_months(chrono::Months::new(BACKFILL_MONTHS)).unwrap_or(today));
     let root = beayy_core::data_root();
-    let days = bp::store::load_days(&root);
-    let yesterday = today - chrono::Duration::days(1);
-    if days.range(..=yesterday).count() < 7 {
-        return 0;
+    let mut ps = vec![];
+    let mut m = bp::Period::of(bp::PeriodKind::Month, first);
+    while m.end < today {
+        ps.push(m.clone());
+        m = bp::Period::of(bp::PeriodKind::Month, m.end + chrono::Duration::days(1));
     }
-    let st: Value = std::fs::read_to_string(state_path()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_else(|| json!({}));
-    let last_week = bp::Period::of(bp::PeriodKind::Week, today - chrono::Duration::days(7));
-    let mut todo = vec![];
-    // 上周过完以后数据才满 7 天的：先出这周到昨天的（第一份），下周一再出完整的
-    if days.range(..=last_week.end).count() >= 7 {
-        todo.push(last_week);
-    } else if pt::list(&root).iter().all(|x| x["kind"] != "week") {
-        todo.push(bp::Period::of(bp::PeriodKind::Week, yesterday));
+    let mut y = bp::Period::of(bp::PeriodKind::Year, first);
+    while y.start <= today {
+        ps.push(y.clone());
+        y = bp::Period::of(bp::PeriodKind::Year, y.end + chrono::Duration::days(1));
     }
-    todo.push(bp::Period::of(bp::PeriodKind::Month, bp::Period::of(bp::PeriodKind::Month, today).start - chrono::Duration::days(1)));
-    todo.push(bp::Period::of(bp::PeriodKind::Year, bp::Period::of(bp::PeriodKind::Year, today).start - chrono::Duration::days(1)));
-    let Some(p) = todo.into_iter().find(|p| due(p, &days, &st, today)) else { return 0 };
-    let r = generate(&p.key);
-    let mut st = st;
+    let mut w = bp::Period::of(bp::PeriodKind::Week, today).prev();
+    for _ in 0..8 {
+        ps.push(w.clone());
+        w = w.prev();
+    }
+    let rank = |k: bp::PeriodKind| match k {
+        bp::PeriodKind::Week => 0,
+        bp::PeriodKind::Month => 1,
+        bp::PeriodKind::Year => 2,
+    };
+    ps.retain(|p| {
+        days.range(p.start..=p.end).count() >= min_days(p.kind)
+            && pt::load(&root, &p.key, None).is_none()
+            && !st[&p.key]["retry_at"].as_i64().map(|t| t > Utc::now().timestamp()).unwrap_or(false)
+    });
+    ps.sort_by(|a, b| a.end.min(today).cmp(&b.end.min(today)).then(rank(a.kind).cmp(&rank(b.kind))));
+    ps
+}
+
+fn read_state() -> Value {
+    std::fs::read_to_string(state_path()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_else(|| json!({}))
+}
+
+fn write_state(st: &Value) {
+    if let Some(dir) = state_path().parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let _ = std::fs::write(state_path(), serde_json::to_vec_pretty(st).unwrap_or_default());
+}
+
+/// 出一期，结果记进 state（失败的按次数退避：1、2、4、6 小时）
+fn run_one(p: &bp::Period, kind: &str, st: &mut Value) -> Result<Portrait, String> {
+    let r = generate_as(&p.key, kind);
     match &r {
         Ok(_) => {
             st[&p.key] = json!({"at": Utc::now().timestamp()});
@@ -335,11 +382,89 @@ pub fn catch_up(today: NaiveDate) -> usize {
             st[&p.key] = json!({"error": e, "fails": fails, "retry_at": Utc::now().timestamp() + wait});
         }
     }
-    if let Some(dir) = state_path().parent() {
-        let _ = std::fs::create_dir_all(dir);
+    write_state(st);
+    r
+}
+
+/// 指标从最早有记录的那天算起（装 Beayy 以前的健康、手机记录也算）；最早那天变了才重算
+fn ensure_history(st: &mut Value) {
+    let Some(first) = first_day() else { return };
+    let first = first.max(Local::now().date_naive() - chrono::Duration::days(HISTORY_DAYS));
+    let key = first.to_string();
+    if st["_history_from"].as_str() == Some(key.as_str()) {
+        return;
     }
-    let _ = std::fs::write(state_path(), serde_json::to_vec_pretty(&st).unwrap_or_default());
-    1
+    match rebuild(Some(first)) {
+        Ok(_) => {
+            st["_history_from"] = json!(key);
+            write_state(st);
+        }
+        Err(e) => portrait_log(&format!("补算指标没做成：{e}")),
+    }
+}
+
+/// 补出画像（日总结、周总结、月总结都补完以后才轮到它）：有 7 天数据（装以前的也算，最远算到两年前）就出第一份周画像；之后每周一出上周的，
+/// 每月 1 日出上月的，1 月 1 日出去年的。按时的都出过了，再补历史（一轮最多 2 期）。返回这轮试着出了几份
+pub fn catch_up(today: NaiveDate) -> usize {
+    let root = beayy_core::data_root();
+    let mut st = read_state();
+    ensure_history(&mut st);
+    let days = bp::store::load_days(&root);
+    let yesterday = today - chrono::Duration::days(1);
+    if days.range(..=yesterday).count() < 7 {
+        return 0;
+    }
+    let last_week = bp::Period::of(bp::PeriodKind::Week, today - chrono::Duration::days(7));
+    let mut todo = vec![];
+    // 上周过完以后数据才满 7 天的：先出这周到昨天的（第一份），下周一再出完整的
+    if days.range(..=last_week.end).count() >= 7 {
+        todo.push(last_week);
+    } else if pt::list(&root).iter().all(|x| x["kind"] != "week") {
+        todo.push(bp::Period::of(bp::PeriodKind::Week, yesterday));
+    }
+    todo.push(bp::Period::of(bp::PeriodKind::Month, bp::Period::of(bp::PeriodKind::Month, today).start - chrono::Duration::days(1)));
+    todo.push(bp::Period::of(bp::PeriodKind::Year, bp::Period::of(bp::PeriodKind::Year, today).start - chrono::Duration::days(1)));
+    if let Some(p) = todo.into_iter().find(|p| due(p, &days, &st, today)) {
+        let _ = run_one(&p, "portrait", &mut st);
+        return 1;
+    }
+    let mut n = 0;
+    for p in backfill_todo(&days, &st, today).into_iter().take(2) {
+        n += 1;
+        if run_one(&p, "portrait_backfill", &mut st).is_err() {
+            break; // 额度用完、模型出错：这轮先停，下轮再试
+        }
+    }
+    n
+}
+
+/// 命令行 --profile-backfill：先把指标算到最早那天，再从旧到新补完所有该有的画像；打印每期和用了多少 token
+pub fn backfill_all() {
+    let root = beayy_core::data_root();
+    let today = Local::now().date_naive();
+    let mut st = read_state();
+    st["_history_from"] = Value::Null;
+    ensure_history(&mut st);
+    let days = bp::store::load_days(&root);
+    let todo = backfill_todo(&days, &st, today);
+    println!("最早 {}，{} 天有数据，要补 {} 期", days.keys().next().map(|d| d.to_string()).unwrap_or_default(), days.len(), todo.len());
+    let (t0, mut ok, mut fail) = (std::time::Instant::now(), 0, 0);
+    let mut total = 0i64;
+    for p in todo {
+        match run_one(&p, "portrait_backfill", &mut st) {
+            Ok(x) => {
+                let n = ["in", "out"].iter().map(|k| x.usage[k].as_i64().unwrap_or(0)).sum::<i64>();
+                total += n;
+                ok += 1;
+                println!("{} ✓ {} token　{}", p.key, n, x.line);
+            }
+            Err(e) => {
+                fail += 1;
+                println!("{} ✗ {e}", p.key);
+            }
+        }
+    }
+    println!("补了 {ok} 期，失败 {fail} 期，共 {total} token，{:.0} 秒", t0.elapsed().as_secs_f64());
 }
 
 // ---------- 给界面的命令 ----------
@@ -374,6 +499,7 @@ pub fn get_me(key: Option<String>, kind: Option<String>) -> Result<Value, String
     let today = Local::now().date_naive();
     let yesterday = today - chrono::Duration::days(1);
     let periods = pt::list(&root);
+    let open = open_periods(&all, &periods, today);
     let status = json!({
         "days": all.range(..=yesterday).count(),
         "need": 7,
@@ -381,14 +507,16 @@ pub fn get_me(key: Option<String>, kind: Option<String>) -> Result<Value, String
         "rules": all.values().any(|d| d.has_source("rules")),
         "quiz": pt::load_quiz(&root).is_some(),
     });
+    // 不给期：这种期里最新的画像；这种期还没有画像，就最新的一期有数据的
+    let of_kind = |x: &&Value| kind.as_deref().map(|k| x["kind"] == k).unwrap_or(true);
     let key = key.filter(|k| !k.is_empty()).or_else(|| {
-        periods.iter().find(|x| kind.as_deref().map(|k| x["kind"] == k).unwrap_or(true)).and_then(|x| x["key"].as_str().map(String::from))
+        periods.iter().find(of_kind).or_else(|| open.iter().rev().find(of_kind)).and_then(|x| x["key"].as_str().map(String::from))
     });
-    let Some(key) = key else { return Ok(json!({"status": status, "periods": periods, "key": null})) };
+    let Some(key) = key else { return Ok(json!({"status": status, "periods": periods, "open": open, "key": null})) };
     let p = bp::Period::parse(&key).ok_or("认不出：要 YYYY-MM、YYYY-Www 或 YYYY")?;
     let portrait = portrait_value(&root, &key, None);
     let Some(pm) = bp::store::read_period(&root, &key) else {
-        return Ok(json!({"status": status, "periods": periods, "key": key, "portrait": portrait}));
+        return Ok(json!({"status": status, "periods": periods, "open": open, "key": key, "portrait": portrait}));
     };
     let mut history = vec![];
     let mut q = p.prev();
@@ -404,6 +532,7 @@ pub fn get_me(key: Option<String>, kind: Option<String>) -> Result<Value, String
     Ok(json!({
         "status": status,
         "periods": periods,
+        "open": open,
         "key": key,
         "period": {"kind": p.kind, "from": p.start.to_string(), "to": p.end.to_string(), "upto": pm.to, "partial": p.end >= today,
             "days": pm.days_with_data, "sources": bp::view::source_days(days.values())},
@@ -416,6 +545,22 @@ pub fn get_me(key: Option<String>, kind: Option<String>) -> Result<Value, String
         // 证据里引用的指标：名字和单位
         "metrics": bp::registry::METRICS.iter().map(|m| (m.id.to_string(), json!({"name": m.name, "unit": m.unit}))).collect::<serde_json::Map<String, Value>>(),
     }))
+}
+
+/// 有数据、还没有画像的期（周、月、年，从最早有数据的那期到这一期）：[{key, kind, from, to}]
+fn open_periods(days: &BTreeMap<NaiveDate, bp::DayMetrics>, have: &[Value], today: NaiveDate) -> Vec<Value> {
+    let Some(first) = days.keys().next().copied() else { return vec![] };
+    let mut out = vec![];
+    for kind in [bp::PeriodKind::Week, bp::PeriodKind::Month, bp::PeriodKind::Year] {
+        let mut p = bp::Period::of(kind, first);
+        while p.start <= today {
+            if days.range(p.start..=p.end.min(today)).count() >= min_days(kind) && !have.iter().any(|x| x["key"] == p.key.as_str()) {
+                out.push(json!({"key": p.key, "kind": kind, "from": p.start.to_string(), "to": p.end.to_string()}));
+            }
+            p = bp::Period::of(kind, p.end + chrono::Duration::days(1));
+        }
+    }
+    out
 }
 
 /// 有画像的期，新的在前：[{key, kind, from, to, versions, line, generated_at, observations, code}]

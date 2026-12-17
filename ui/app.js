@@ -2910,8 +2910,10 @@ function meBigFive(bf) {
 
 /** 期数切换：周月年＋前后翻 */
 function meSwitch(d) {
-  if (!(d.periods || []).length) return "";
-  const kind = ME.kind, list = (d.periods || []).filter((p) => p.kind === kind).sort((a, b) => (a.from < b.from ? -1 : 1));
+  // 有画像的期和有数据、还没画像的期一起翻
+  const all = (d.periods || []).concat(d.open || []);
+  if (!all.length) return "";
+  const kind = ME.kind, list = all.filter((p) => p.kind === kind).sort((a, b) => (a.from < b.from ? -1 : 1));
   const i = list.findIndex((p) => p.key === d.key), prev = i > 0 ? list[i - 1] : null, next = i >= 0 && i < list.length - 1 ? list[i + 1] : null;
   const seg = `<div class="mx-seg" role="tablist" aria-label="${tr("期")}">${ME_KINDS.map(([k, v]) => `<button role="tab" data-kind="${k}" class="${k === kind ? "is-on" : ""}" aria-selected="${k === kind}">${v}</button>`).join("")}</div>`;
   const label = d.key && i >= 0 ? periodLabel(d.key) : "";
@@ -2932,7 +2934,7 @@ function meEmpty(d) {
     return `<div class="me-empty">${illus("day")}<h2>${esc(tr("还差 {n} 天出第一份画像", { n: st.need - st.days }))}</h2><div class="me-days" aria-label="${esc(tr("已有 {n} 天", { n: st.days }))}">${dots}</div>${quiz}</div>`;
   }
   if (!(d.periods || []).length) return `<div class="me-empty">${illus("notebook")}<h2>${tr("第一份画像在生成")}</h2>${gen(isoWeekKey(addDays(localDay(), -1)), "primary")}</div>`;
-  if (d.key && !d.portrait) return `<div class="me-empty">${illus("notebook")}<h2>${tr("这一期还没有画像")}</h2>${gen(d.key, "secondary")}</div>`;
+  if (d.key && !d.portrait) return `<div class="me-empty">${gen(d.key, "primary")}</div>`;
   return `<div class="me-empty">${illus("notebook")}<h2>${esc(ME_NONE[ME.kind])}</h2><p class="me-empty-sub">${esc(ME_WHEN[ME.kind])}</p></div>`;
 }
 
@@ -2956,10 +2958,11 @@ async function renderPortrait(arg) {
   ME.data = d;
   const p = d.portrait;
   const head = header(tr("我"), meSwitch(d)) + meTabs("portrait");
-  if (!p || !d.cards) { $app.innerHTML = head + meEmpty(d); bindPortrait(d); return; }
-  const obs = p.observations || [];
+  if (!d.cards) { $app.innerHTML = head + meEmpty(d); bindPortrait(d); return; }
+  const obs = (p && p.observations) || [];
   const meta = [tr("{n} 天", { n: d.period.days })].concat(d.period.partial ? [tr("算到 {d}", { d: d.period.upto.slice(5) })] : []);
-  const hero = `<div class="me-hero">${p.line ? `<p>${esc(p.line)}</p>` : ""}<div class="meta">${meta.map((x) => `<span>${esc(x)}</span>`).join("")}</div></div>`;
+  // 这期还没有画像：一句话的位置放「生成」
+  const hero = `<div class="me-hero">${p ? (p.line ? `<p>${esc(p.line)}</p>` : "") : meReadOnly() ? "" : `<div class="me-gen-row"><button class="mx-btn mx-btn--primary" id="me-gen" data-key="${esc(d.key)}">${tr("生成画像")}</button><div class="mx-field-error" id="me-gen-err" hidden></div></div>`}<div class="meta">${meta.map((x) => `<span>${esc(x)}</span>`).join("")}</div></div>`;
   // 有读数的维度做卡片；没数据的收成最后一行「补上」入口，不摆一排灰卡
   const cards = d.cards.filter((c) => c.reading.status === "ok"), gaps = d.cards.filter((c) => c.reading.status !== "ok");
   const changes = obs.filter((o) => o.kind !== "trait").sort((a, b) => b.confidence - a.confidence);
@@ -4816,7 +4819,7 @@ function syncServerDialog(after) {
 }
 
 /** 模型用量：最近 30 天每天的 token（输入＋输出），按用途分。官方模型的本月额度写在设置「AI」的模型那一行 */
-const USE_KINDS = { money: tr("钱"), segment: tr("10 分钟摘要"), hourly: tr("小时摘要"), daily: tr("日总结"), weekly: tr("周总结"), monthly: tr("月总结"), tag: tr("补标签"), alias: tr("项目归并"), portrait: tr("画像"), other: tr("其他") };
+const USE_KINDS = { money: tr("钱"), segment: tr("10 分钟摘要"), hourly: tr("小时摘要"), daily: tr("日总结"), weekly: tr("周总结"), monthly: tr("月总结"), tag: tr("补标签"), alias: tr("项目归并"), portrait: tr("画像"), portrait_backfill: tr("画像补算"), other: tr("其他") };
 async function usageDialog() {
   let u;
   try { u = await call("llm_usage"); } catch (x) { return alert(String(x)); }

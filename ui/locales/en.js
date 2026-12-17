@@ -2031,5 +2031,9 @@ window.I18N_EN = {
   "还没有规矩": "No rules yet",
   "还没有账单": "No bills yet",
   "还没有项目": "No projects yet",
-  "这台电脑。写摘要时发给你选的模型。": "On this computer. Sent to the model you choose when writing summaries."
+  "这台电脑。写摘要时发给你选的模型。": "On this computer. Sent to the model you choose when writing summaries.",
+  "生成画像": "Write portrait",
+  "画像补算": "Past portraits",
+  "补算指标没做成：{e}": "Couldn't recompute metrics: {e}",
+  "补历史画像的额度用完了": "Past-portrait quota used up"
 };

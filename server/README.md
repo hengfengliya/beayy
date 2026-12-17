@@ -81,6 +81,7 @@ docker compose --profile tunnel up -d
 | `BEAYY_TICKET_SECRET` | 转写、地图票据的签名密钥。不填自动生成，存在 `data/sync/ticket_secret` |
 | `BEAYY_LLM_GATEWAY`、`BEAYY_LLM_KEY`、`BEAYY_LLM_MODEL` | 服务器替开通的账号调模型（OpenAI 兼容接口）。不填的话客户端用自己配的模型 |
 | `BEAYY_PORTRAIT_TOKENS`、`BEAYY_PORTRAIT_MODEL` | 画像（客户端请求带 `kind: "portrait"`）不算进模型额度，单独记账：每账号每月上限（默认 200000，0＝不限）；画像可以单配模型，不填跟 `BEAYY_LLM_MODEL` |
+| `BEAYY_PORTRAIT_BACKFILL_TOKENS` | 补历史画像（`kind: "portrait_backfill"`）：每账号一次性额度，不按月清零，默认 500000，0＝不限；不占模型额度和画像的每月上限 |
 | `BEAYY_AMAP_KEY`、`BEAYY_AMAP_JS_KEY`、`BEAYY_AMAP_JS_CODE` | 服务器替开通的账号调高德地图 |
 | `BEAYY_HOTWORDS` | 转写热词：人名、项目名这类容易认错的，空格分隔 |
 | `BEAYY_BIND` | `127.0.0.1`（默认，只给本机和反向代理）或 `0.0.0.0`（局域网、Tailscale 直连） |

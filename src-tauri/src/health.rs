@@ -36,6 +36,19 @@ fn device_for(date: NaiveDate) -> Option<String> {
     best.map(|b| b.1)
 }
 
+/// 最早有健康数据的那天（苹果健康的全部历史，装 Beayy 以前的也在）
+#[cfg_attr(beayy_mobile, allow(dead_code))]
+pub fn first_day() -> Option<NaiveDate> {
+    fs::read_dir(default_root().join("devices"))
+        .ok()?
+        .filter_map(|e| e.ok())
+        .filter_map(|e| fs::read_dir(e.path().join("health")).ok())
+        .flatten()
+        .filter_map(|f| f.ok())
+        .filter_map(|f| NaiveDate::parse_from_str(f.file_name().to_string_lossy().strip_suffix(".jsonl")?, "%Y-%m-%d").ok())
+        .min()
+}
+
 fn rows(device: &str, date: NaiveDate) -> Vec<Row> {
     let f = default_root().join("devices").join(device).join("health").join(format!("{}.jsonl", date.format("%Y-%m-%d")));
     fs::read_to_string(f)

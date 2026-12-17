@@ -165,6 +165,13 @@ fn day_bounds(date: NaiveDate) -> (DateTime<Local>, DateTime<Local>) {
     (s, s + Duration::days(1))
 }
 
+/// 最早有手机记录的那天（装 Beayy 以前的屏幕使用时间也算）
+#[cfg_attr(beayy_mobile, allow(dead_code))]
+pub(crate) fn phone_first_day() -> Option<NaiveDate> {
+    let t = phone_events().first()?.t;
+    Some(Local.timestamp_opt(t as i64, 0).single()?.date_naive())
+}
+
 /// 某天的手机汇总（get_day 的 phone 一段），画像算「次日凌晨还在用」时取用
 #[cfg_attr(beayy_mobile, allow(dead_code))]
 pub(crate) fn phone_of(date: NaiveDate) -> Option<Value> {
