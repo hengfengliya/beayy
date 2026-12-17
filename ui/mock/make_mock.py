@@ -1045,10 +1045,10 @@ def make_me():
     CARD = [
         ("time", "时间投向", "time.computer_sec", "在电脑前", "sec", ["computer"], 3, 26800, (22000, 24500, 27500), 2200),
         ("rhythm", "节律", "rhythm.sleep_onset", "入睡时刻", "clock", ["health"], 3, 48, (-8, 6, 18), 9),
-        ("focus", "专注", "focus.deep_blocks", "深度块", "count", ["computer", "summary"], 3, 2.6, (2.2, 2.45, 2.7), 0.2),
+        ("focus", "专注", "focus.deep_blocks", "整段专注", "count", ["computer", "summary"], 3, 2.6, (2.2, 2.45, 2.7), 0.2),
         ("phone", "手机", "phone.pickups", "拿起次数", "count", ["phone"], 3, 74, (78, 84, 90), 5),
         ("body", "身体", "body.sleep_sec", "睡眠时长", "sec", ["health"], 3, 24060, (24840, 25400, 25920), 500),
-        ("integrity", "言行一致", "rules.kept_ratio", "规矩守住率", "ratio", ["rules"], 3, 0.72, (0.70, 0.74, 0.77), 0.03),
+        ("integrity", "言行一致", "rules.kept_ratio", "守住的规矩", "ratio", ["rules"], 3, 0.72, (0.70, 0.74, 0.77), 0.03),
         ("place", "地点与探索", "place.out_share", "在外面", "ratio", ["places"], 3, 0.31, (0.24, 0.29, 0.34), 0.04),
         ("social", "关系", "social.talk_sec", "说话时长", "sec", ["speech"], 3, None, None, 0),
     ]
@@ -1103,13 +1103,13 @@ def make_me():
     def type16(rules_ok=True):
         axes = [
             {"key": "time", "name": "时段", "sides": [["N", "夜"], ["D", "昼"]], "side": "N", "tests": [test("rhythm.past_midnight_share", "过了 0 点才停的天", "ratio", 0.64, 0.5)]},
-            {"key": "focus", "name": "专注", "sides": [["D", "深"], ["W", "广"]], "side": "D", "tests": [test("focus.deep_blocks", "深度块", "count", 2.6, 1.5)]},
-            {"key": "rhythm", "name": "节律", "sides": [["S", "稳"], ["V", "变"]], "side": "V", "tests": [test("rhythm.sleep_onset_sd", "入睡时刻的波动", "min", 58, 45, True)]},
-            {"key": "rules", "name": "规矩", "sides": [["K", "守"], ["F", "随"]], "side": "K", "tests": [test("rules.kept_ratio", "规矩守住率", "ratio", 0.72, 0.7)]},
+            {"key": "focus", "name": "专注", "sides": [["D", "深"], ["W", "广"]], "side": "D", "tests": [test("focus.deep_blocks", "整段专注", "count", 2.6, 1.5)]},
+            {"key": "rhythm", "name": "节律", "sides": [["S", "稳"], ["V", "变"]], "side": "V", "tests": [test("rhythm.sleep_onset_sd", "入睡的早晚差", "min", 58, 45, True)]},
+            {"key": "rules", "name": "规矩", "sides": [["K", "守"], ["F", "随"]], "side": "K", "tests": [test("rules.kept_ratio", "守住的规矩", "ratio", 0.72, 0.7)]},
         ]
         if rules_ok:
             return {"code": "NDVK", "name": "夜航船长", "candidates": [], "axes": axes}
-        axes[3].update(side=None, why="算得出的规矩不够 3 天", tests=[test("rules.kept_ratio", "规矩守住率", "ratio", None, 0.7)])
+        axes[3].update(side=None, why="算得出的规矩不够 3 天", tests=[test("rules.kept_ratio", "守住的规矩", "ratio", None, 0.7)])
         return {"code": "NDV_", "name": None, "candidates": ["夜航船长", "月下狂想家"], "axes": axes}
 
     def ev(d, source, **k):
@@ -1124,7 +1124,7 @@ def make_me():
         O("gym-early", "body", "trait", "运动是你最有效的「早睡开关」：去健身房的晚上，入睡平均早 35 分钟。", 0.78,
           [ev("2026-10-13", "metric", metric="body.exercise_min", value=52), ev("2026-10-14", "metric", metric="rhythm.sleep_onset", value=-14),
            ev("2026-10-20", "metric", metric="body.exercise_min", value=48), ev("2026-10-21", "metric", metric="rhythm.sleep_onset", value=-22)], "2026-08", 3),
-        O("night-deep", "focus", "trait", "夜里最专注：深度块有六成出现在 21:00 以后，写《雾港》时一口气能写一个多小时。", 0.8,
+        O("night-deep", "focus", "trait", "夜里最专注：整段专注有六成出现在 21:00 以后，写《雾港》时一口气能写一个多小时。", 0.8,
           [ev("2026-10", "metric", metric="focus.deep_night_share", value=0.61), ev("2026-10-18", "line", quote="晚上把第七章写完了，停不下来"),
            ev("2026-10-25", "metric", metric="focus.longest_block_min", value=112)], "2026-07", 4),
         O("search-first", "focus", "trait", "卡住的时候先查资料再动手，很少直接问人。", 0.62,

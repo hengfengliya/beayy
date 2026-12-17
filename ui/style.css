@@ -1028,7 +1028,6 @@ ol.up-notes li::before { content: counter(up) "."; position: absolute; left: 0; 
 .me-page > .mx-sec { margin-top: var(--space-7); }
 /* 一句话画像 */
 .me-hero { padding: var(--space-6) 0 var(--space-5); border-bottom: 1px solid var(--line); }
-.me-hero .k { font-size: 12px; color: var(--ink-3); margin-bottom: 14px; }
 .me-hero p { font-size: 26px; line-height: 1.55; font-weight: 500; letter-spacing: -0.01em; margin: 0; max-width: 820px; color: var(--ink); text-wrap: pretty; }
 .me-hero .meta { margin-top: var(--space-4); font-size: 12.5px; color: var(--ink-3); display: flex; gap: 14px; flex-wrap: wrap; }
 .me-hero .meta span + span::before { content: "·"; margin-right: 14px; color: var(--ink-4); }
@@ -1088,12 +1087,10 @@ ol.up-notes li::before { content: counter(up) "."; position: absolute; left: 0; 
 .me-spark .dot.off { fill: var(--warn); stroke: var(--warn-ink); stroke-width: 1; }
 /* 变化、特质 */
 .me-list { display: flex; flex-direction: column; }
-.me-row { display: grid; grid-template-columns: 72px minmax(0, 1fr) auto; gap: 14px; align-items: baseline; padding: 13px 8px; margin: 0 -8px; border: 0; border-bottom: 1px solid var(--line-2); border-radius: 0; background: none; color: var(--ink); font: inherit; font-size: 14.5px; line-height: 1.55; text-align: left; cursor: pointer; }
+.me-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 14px; align-items: baseline; padding: 13px 8px; margin: 0 -8px; border: 0; border-bottom: 1px solid var(--line-2); border-radius: 0; background: none; color: var(--ink); font: inherit; font-size: 14.5px; line-height: 1.55; text-align: left; cursor: pointer; }
 .me-row:last-child { border-bottom: 0; }
 .me-row:hover, .me-row.is-sel { background: var(--hover); }
-.me-row .t { font-size: 12px; color: var(--ink-3); }
-.me-row .t.off { color: var(--warn-ink); }
-.me-row .ev, .me-row .since { font-size: 12px; color: var(--ink-4); white-space: nowrap; }
+.me-row .since { font-size: 12px; color: var(--ink-4); white-space: nowrap; }
 .me-row .fb { margin-left: 8px; font-size: 12px; color: var(--ink-3); }
 .me-row.is-wrong .tx { color: var(--ink-3); text-decoration: line-through; text-decoration-color: var(--line-strong); }
 .me-row.trait { grid-template-columns: minmax(0, 1fr) auto; }
@@ -1170,8 +1167,7 @@ ol.up-notes li::before { content: counter(up) "."; position: absolute; left: 0; 
   .me-dim .say { padding-left: 16px; padding-right: 16px; }
   .me-dim.none .say { padding: 0; }
   .me-spark { width: 120px; }
-  .me-row { grid-template-columns: 56px minmax(0, 1fr); }
-  .me-row .ev { display: none; }
+  .me-row { grid-template-columns: minmax(0, 1fr); }
   .me-row.trait { grid-template-columns: minmax(0, 1fr); gap: 2px; }
   .bf-cta { flex-direction: column; align-items: flex-start; }
   .bf-row { grid-template-columns: minmax(0, 1fr) 64px 64px 56px; }
@@ -1184,3 +1180,10 @@ ol.up-notes li::before { content: counter(up) "."; position: absolute; left: 0; 
 @media (pointer: coarse) { .me-dr-x:focus { outline: none; box-shadow: none; } }
 /* 触屏没有悬停：项目的「改」、地点时间线上的操作一直显示（不然点得到、看不见） */
 @media (hover: none) { .pj-row [data-pj-edit], .ptl-act { opacity: 1; } }
+
+/* 没数据的维度：一行入口 */
+.me-gaps { margin: var(--space-4) 0 0; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 13px; color: var(--ink-3); }
+.me-gaps > span { margin-right: 4px; }
+.me-gap { padding: 4px 10px; border: 1px dashed var(--line-strong); border-radius: 999px; color: var(--ink-2); text-decoration: none; }
+a.me-gap:hover { border-style: solid; color: var(--ink); }
+.me-gap.off { color: var(--ink-4); }

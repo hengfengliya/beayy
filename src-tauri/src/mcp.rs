@@ -9,18 +9,18 @@ const VERSION: &str = "2025-06-18";
 
 fn tools() -> Value {
     json!([
-        {"name": "list_days", "description": "最近每天的概况：日期、在电脑前秒数、手机秒数、日总结里的一句话。新的在前。",
-         "inputSchema": {"type": "object", "properties": {"limit": {"type": "integer", "description": "最多几天，默认 14"}}}},
-        {"name": "get_day", "description": "某一天的详情：电脑和手机时长、按小时在做什么（小时摘要）、时间花在哪（领域·项目、类型两级）、手机用得最多的 app、苹果健康（睡眠、步数、锻炼、心率、心情）、日总结全文。",
-         "inputSchema": {"type": "object", "properties": {"date": {"type": "string", "description": "YYYY-MM-DD，本地日期；不填是今天"}}}},
-        {"name": "search", "description": "在 10 分钟摘要里搜关键词（标题、描述、经过、涉及的线索），返回命中的时段和内容。适合回答「上周什么时候做过 X」「X 推进到哪了」。",
-         "inputSchema": {"type": "object", "properties": {"query": {"type": "string"}, "days": {"type": "integer", "description": "往前搜几天，默认 30"}, "limit": {"type": "integer", "description": "最多返回几条，默认 20"}}, "required": ["query"]}},
-        {"name": "get_rules_and_projects", "description": "用户自己定的规矩，以及出现过的项目（所属领域、累计时长）。",
+        {"name": "list_days", "description": "每天概况，新的在前：date、computer_sec、phone_sec、line（日总结一句话）",
+         "inputSchema": {"type": "object", "properties": {"limit": {"type": "integer", "description": "默认 14"}}}},
+        {"name": "get_day", "description": "一天的详情：电脑和手机时长、小时摘要、领域·项目、类型、手机 app、苹果健康、日总结",
+         "inputSchema": {"type": "object", "properties": {"date": {"type": "string", "description": "YYYY-MM-DD 本地日期，默认今天"}}}},
+        {"name": "search", "description": "在 10 分钟摘要里搜关键词，返回命中的时段",
+         "inputSchema": {"type": "object", "properties": {"query": {"type": "string"}, "days": {"type": "integer", "description": "默认 30"}, "limit": {"type": "integer", "description": "默认 20"}}, "required": ["query"]}},
+        {"name": "get_rules_and_projects", "description": "规矩，和项目（领域、累计时长）",
          "inputSchema": {"type": "object", "properties": {}}},
-        {"name": "get_portrait", "description": "用户某一期的画像（程序算指标、模型写、自审过）：一句话画像、16 型（型码、型名，判不了的轴是 _）、观察（特质、变化、话题，每条带置信度和连续出现几期）、大五人格倾向（行为推断，有问卷时带自评对照），以及有哪些期可以看。观察默认不带证据，要核对时传 evidence=true。",
+        {"name": "get_portrait", "description": "一期画像：一句话、16 型（判不了的轴是 _）、观察（特质、变化、话题；置信度、连续期数）、大五倾向和问卷自评、可选的期",
          "inputSchema": {"type": "object", "properties": {
-            "key": {"type": "string", "description": "哪一期：YYYY-MM（月）、YYYY-Www（周）或 YYYY（年）；不填是最新一期"},
-            "evidence": {"type": "boolean", "description": "观察带上证据（哪天、哪个数据源、哪个指标、值），默认 false"}}}}
+            "key": {"type": "string", "description": "YYYY-MM、YYYY-Www 或 YYYY，默认最新一期"},
+            "evidence": {"type": "boolean", "description": "观察带证据，默认 false"}}}}
     ])
 }
 
@@ -132,7 +132,7 @@ pub fn serve() {
                 "protocolVersion": req["params"]["protocolVersion"].as_str().unwrap_or(VERSION),
                 "capabilities": {"tools": {}},
                 "serverInfo": {"name": "beayy", "version": env!("CARGO_PKG_VERSION")},
-                "instructions": "Beayy 记录了用户在电脑和手机上的一天：每 10 分钟的摘要、每小时的摘要、时间花在哪些领域和项目、日总结；还按周、月、年出画像（get_portrait）：一句话、16 型、观察、大五倾向，都是从记录里归纳的行为规律，不是诊断。时间都是 ISO8601（UTC）或本地日期 YYYY-MM-DD。"
+                "instructions": "Beayy：用户在电脑和手机上的记录。10 分钟摘要、小时摘要、项目、日总结；周、月、年画像（从记录归纳的行为规律，不是诊断）。时间是 ISO8601 UTC，日期是本地 YYYY-MM-DD。"
             })),
             "tools/list" => Ok(json!({"tools": tools()})),
             "tools/call" => {

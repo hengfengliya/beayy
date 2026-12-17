@@ -54,7 +54,7 @@ pub struct Axis {
     /// 判到哪一边（字母）；不判为 null
     pub side: Option<String>,
     pub tests: Vec<Test>,
-    /// 不判的原因
+    /// 判不了的原因：few_days、no_focus_data、no_rules、few_rule_days
     #[serde(skip_serializing_if = "Option::is_none")]
     pub why: Option<String>,
 }
@@ -140,7 +140,7 @@ pub fn judge(rs: &BTreeMap<String, Reading>, th: &Thresholds) -> Type16 {
     ));
     match share {
         Some(s) => a.side = Some(if s >= th.night_share { "N" } else { "D" }.into()),
-        None => a.why = Some("用电脑或手机的记录不够 5 天".into()),
+        None => a.why = Some("few_days".into()),
     }
     axes.push(a);
 
@@ -151,7 +151,7 @@ pub fn judge(rs: &BTreeMap<String, Reading>, th: &Thresholds) -> Type16 {
         .push(test("focus.deep_blocks", per_day, th.deep_per_day, false));
     match per_day {
         Some(p) => a.side = Some(if p >= th.deep_per_day { "D" } else { "W" }.into()),
-        None => a.why = Some("没有深度块数据（要电脑记录和摘要的项目标签）".into()),
+        None => a.why = Some("no_focus_data".into()),
     }
     axes.push(a);
 
@@ -172,7 +172,7 @@ pub fn judge(rs: &BTreeMap<String, Reading>, th: &Thresholds) -> Type16 {
         ));
         match last_sd {
             Some(s) => a.side = Some(if s <= th.last_use_sd_min { "S" } else { "V" }.into()),
-            None => a.why = Some("入睡时刻和最后一次用设备都不够 5 天".into()),
+            None => a.why = Some("few_days".into()),
         }
     }
     axes.push(a);
@@ -191,9 +191,9 @@ pub fn judge(rs: &BTreeMap<String, Reading>, th: &Thresholds) -> Type16 {
                     .map(|x| x.days > 0)
                     .unwrap_or(false)
                 {
-                    "算得出的规矩不够 3 天".into()
+                    "few_rule_days".into()
                 } else {
-                    "没写规矩".into()
+                    "no_rules".into()
                 },
             )
         }
@@ -307,7 +307,7 @@ mod tests {
         assert_eq!(t.code, "NDV_");
         assert_eq!(t.name, None);
         assert_eq!(t.candidates, vec!["夜航船长", "月下狂想家"]);
-        assert_eq!(t.axes[3].why.as_deref(), Some("没写规矩"));
+        assert_eq!(t.axes[3].why.as_deref(), Some("no_rules"));
         // 没有睡眠：节律改看最后一次用设备；用设备不够 5 天：时段不判
         let t = judge(
             &rs(&[
@@ -321,7 +321,7 @@ mod tests {
         assert_eq!(t.axes[2].tests[0].margin, Some(-15.0));
         assert_eq!(
             t.axes[0].why.as_deref(),
-            Some("用电脑或手机的记录不够 5 天")
+            Some("few_days")
         );
     }
 

@@ -262,6 +262,23 @@ fn single_instance() -> Result<Option<std::fs::File>, ()> {
 fn main() {
     // 调试用：beayy --dump list_days｜get_day YYYY-MM-DD｜get_settings｜get_rules，打印命令结果后退出（不启动界面）
     let args: Vec<String> = std::env::args().collect();
+    if args.get(1).map(|a| a == "--help" || a == "-h").unwrap_or(false) {
+        println!("beayy [option]
+  (none)                     open the app
+  --mcp                      MCP server on stdio (read-only)
+  --portrait [KEY]           write a portrait: YYYY-MM, YYYY-Www or YYYY
+  --portrait-material [KEY]  print what the model would read
+  --profile-rebuild [DATE]   recompute metrics from DATE
+  --profile-dump [KEY]       print the Me page data as JSON
+  --daily catch-up           write missing daily summaries
+  --weekly [DATE]            write a weekly summary
+  --dump CMD [ARG]           list_days, get_day DATE, get_settings or get_rules as JSON
+  --roast [DATE] [LEVEL]     print a roast, not saved
+  --summarize-once           run the 10-minute summary once
+  --uninstall                uninstall on Windows (keeps your data)
+  -h, --help");
+        return;
+    }
     if args.get(1).map(|a| a == "--summarize-once").unwrap_or(false) {
         // 调试用：立刻跑一次 10 分钟摘要调度（同定时任务，含锁文件），完成后退出
         summarizer::run_once(&EventLog::new(data_root(), local_device()));

@@ -379,6 +379,7 @@ pub fn get_me(key: Option<String>, kind: Option<String>) -> Result<Value, String
         "need": 7,
         "sources": bp::view::source_days(all.values()),
         "rules": all.values().any(|d| d.has_source("rules")),
+        "quiz": pt::load_quiz(&root).is_some(),
     });
     let key = key.filter(|k| !k.is_empty()).or_else(|| {
         periods.iter().find(|x| kind.as_deref().map(|k| x["kind"] == k).unwrap_or(true)).and_then(|x| x["key"].as_str().map(String::from))

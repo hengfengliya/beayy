@@ -65,9 +65,9 @@ Write rules in your own words, such as "no computer after 22:00" or "less than 3
 
 ## Who you are, from your own records
 
-The Me page writes a portrait every month and every week from your own records: one line, a few concrete observations (tap any of them to see which days back it up), and how your time, rhythm, focus and phone use compare with your usual range. Mark an observation as wrong and the next one corrects it.
+Every week and month, Beayy writes a portrait from your records: one line, a few observations (tap one to see which days), and each dimension against your usual range. Mark one wrong and the next portrait fixes it.
 
-Four axes come straight from the records, no quiz needed: night or day, deep or wide, steady or shifting, rule-keeping or free. Together they make one of 16 types, each with a small clay figure you can save as an image and share. If you like, answer 20 questions to set your own view next to what the records lean toward. Portraits don't count against the official model quota.
+Night or day, deep or wide, steady or shifting, rule-keeping or free: four axes from your records make one of 16 types, each with a clay figure you can save as an image. Portraits don't use the official model quota.
 
 <p align="center"><img src="docs/images/en/me.png" alt="Me page: 16 types and 7 dimensions" width="860"></p>
 <p align="center"><img src="docs/images/figures.png" alt="The 16 figures" width="860"></p>
