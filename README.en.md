@@ -65,7 +65,7 @@ Write rules in your own words, such as "no computer after 22:00" or "less than 3
 
 ## Who you are, from your own records
 
-Every week and month, Beayy writes a portrait from your records: one line, a few observations (tap one to see which days), and each dimension against your usual range. Mark one wrong and the next portrait fixes it.
+Every week and month, Beayy writes a portrait from your records: one line, a few observations (tap one to see which days), and each dimension against your usual range. Mark one wrong and the next portrait fixes it. Apple Health and phone history from before you installed counts too, so the past year's portraits appear on day one.
 
 Night or day, deep or wide, steady or shifting, rule-keeping or free: four axes from your records make one of 16 types, each with a clay figure you can save as an image. Portraits don't use the official model quota.
 

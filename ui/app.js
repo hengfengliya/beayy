@@ -2866,7 +2866,9 @@ function meType(t) {
     const tst = a.tests.find((x) => x.value != null) || a.tests[0] || {};
     const scale = `<span class="ax-ends"><span${a.side === a.sides[0][0] ? ' class="on"' : ""}>${esc(tr(a.sides[0][1]))}</span><span${a.side === a.sides[1][0] ? ' class="on"' : ""}>${esc(tr(a.sides[1][1]))}</span></span>`;
     if (!side) {
-      const fill = AXIS_FILL[a.key];
+      // 能补才给动作：规矩是没写过，节律是还没连苹果健康
+      const src = (ME.data && ME.data.status && ME.data.status.sources) || {};
+      const fill = a.key === "rules" ? (a.why === "no_rules" ? AXIS_FILL.rules : null) : a.key === "rhythm" && !src.health ? AXIS_FILL.rhythm : null;
       return `<div class="ax none"><div class="ax-head"><span class="ax-name">${esc(tr(a.name))}</span></div>${scale}
         <div class="ax-track"><i class="mid"></i></div><div class="ax-note">${fill ? fillLink(fill) : "—"}</div></div>`;
     }
@@ -2968,7 +2970,7 @@ async function renderPortrait(arg) {
   const changes = obs.filter((o) => o.kind !== "trait").sort((a, b) => b.confidence - a.confidence);
   const traits = obs.filter((o) => o.kind === "trait").sort((a, b) => (b.streak || 0) - (a.streak || 0) || b.confidence - a.confidence);
   $app.innerHTML = head + `<div class="me-page">${hero}
-    ${section(tr("16 型"), meType(d.type16))}
+    ${d.type16 && (d.type16.axes || []).some((a) => a.side) ? section(tr("16 型"), meType(d.type16)) : ""}
     ${section(tr("维度"), `<div class="me-dims">${cards.map((c) => meCard(c, obs)).join("")}</div>${meGaps(gaps)}`)}
     ${changes.length ? section(tr("这期的变化"), `<div class="me-list">${changes.map(obsRow).join("")}</div>`) : ""}
     ${traits.length ? section(tr("稳定的你"), `<div class="me-list">${traits.map(traitRow).join("")}</div>`) : ""}
