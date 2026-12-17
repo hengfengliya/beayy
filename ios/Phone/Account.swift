@@ -288,7 +288,7 @@ final class Account: ObservableObject {
     }
 
     /// 同 Rust 的 NO_SERVER
-    static var noServer: String { tr("用的是 iCloud 或 WebDAV，没有服务器：转写、官方地图要换成服务器同步") }
+    static var noServer: String { tr("现在用 iCloud 或 WebDAV 同步。转写、官方地图要换成 Beayy 服务") }
 
     /// 转写服务的票据（1 小时有效）：转写服务不拿同步令牌
     /// 官方服务的票据：kind＝asr（转写）或 map（地图），同步服务按那一项的开通和额度发

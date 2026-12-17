@@ -234,7 +234,7 @@ def signup_gate(request: Request, invited: bool) -> str | None:
     if disk_free() < MIN_FREE:
         return "服务器存储快满了，暂停注册。可以先不登录（记录都在本机），或者自己部署服务端"
     if MAX_USERS and users_count() >= MAX_USERS:
-        return "注册名额满了。可以先不登录（记录都在本机），或者在「设置 → 数据 → 同步」里选同步文件夹"
+        return "注册名额满了。不登录也能用，记录都在本机。要多台设备同步，到 设置 → 数据 选网盘（WebDAV）"
     day = time.strftime("%Y-%m-%d")
     for k in [k for k in _SIGNUPS if k != day]:
         del _SIGNUPS[k]
@@ -318,7 +318,7 @@ def log_upload(c: sqlite3.Connection, user: str, device: str, size: int, ok: boo
 
 
 def unauthorized() -> JSONResponse:
-    return json_resp({"error": "没登录或令牌不对"}, 401)
+    return json_resp({"error": "登录失效了，到 设置 → 数据 重新登录"}, 401)
 
 
 # ---------- 官方服务：模型（token）、转写（音频秒）、地图（次），按账号开通，每项每月一个上限 ----------
@@ -744,7 +744,7 @@ def get_ticket(request: Request):
     if not who:
         return unauthorized()
     if not TICKET_SECRET:
-        return json_resp({"error": "服务器没配转写票据"}, 503)
+        return json_resp({"error": "这台服务器没开转写"}, 503)
     kind = "map" if request.query_params.get("for") == "map" else "asr"
     q = quota(who["user"], kind)
     if "error" in q:

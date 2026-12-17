@@ -1090,9 +1090,6 @@ ol.up-notes li::before { content: counter(up) "."; position: absolute; left: 0; 
 .me-row .fb { margin-left: 8px; font-size: 12px; color: var(--ink-3); }
 .me-row.is-wrong .tx { color: var(--ink-3); text-decoration: line-through; text-decoration-color: var(--line-strong); }
 .me-row.trait { grid-template-columns: minmax(0, 1fr) auto; }
-.months { display: inline-flex; gap: 3px; vertical-align: middle; margin-left: 10px; }
-.months i { width: 6px; height: 6px; border-radius: 50%; background: var(--ink); }
-.months i.no { background: transparent; box-shadow: inset 0 0 0 1px var(--line-strong); }
 /* 大五对照 */
 .bf-cta { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); padding: var(--space-4) var(--space-5); border: 1px solid var(--line); border-radius: var(--radius-md); }
 .bf-cta p { margin: 0; color: var(--ink-2); font-size: 14px; line-height: 1.6; }

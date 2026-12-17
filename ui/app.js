@@ -1024,7 +1024,7 @@ const upBusy = (u) => !!(UP_CLICK || u.checking || u.progress);
 function upState(u) {
   return u.progress ? (upPct(u.progress) ? tr("正在下载 {v}", { v: u.latest }) + upPct(u.progress) : tr("正在下载 {v}…", { v: u.latest })) : u.checking || UP_CLICK ? tr("正在检查…") : u.updatable ? u.updatable : u.error ? u.error
     : u.newer ? (u.ready ? tr("{v} 已经下好，重启就能用。", { v: u.latest }) : tr("正在下载 {v}…", { v: u.latest }))
-    : u.checked ? tr("已是最新版本（{t} 检查过）", { t: mdhm(u.checked) }) : tr("会自动检查更新");
+    : u.checked ? tr("已是最新版本（{t} 检查过）", { t: mdhm(u.checked) }) : "";
 }
 
 /** 检查、下载中：每 1.5 秒刷一下关于里那行字，完了重画设置页 */
@@ -1039,7 +1039,7 @@ function pollUpdate() {
     if (!el && !menuOpen) return;
     try { S.update = await call("update_status"); } catch (e) { return; }
     const n = S.update || {};
-    if (upBusy(n)) { if (el) el.textContent = upState(n); if (menuOpen) renderMeMenu(); pollUpdate(); }
+    if (upBusy(n)) { if (el) el.textContent = ` · ${upState(n)}`; if (menuOpen) renderMeMenu(); pollUpdate(); }
     else { renderSide(); updatePrompt(); if (document.getElementById("up-state")) renderSettings(); }
   }, 1500);
 }
@@ -1049,7 +1049,7 @@ function aboutSection() {
   const state = upState(u);
   const btn = u.newer && u.ready && !u.updatable ? `<button class="mx-btn mx-btn--secondary mx-btn--sm" id="up-go">${tr("重启更新")}</button>` : `<button class="mx-btn mx-btn--secondary mx-btn--sm" id="up-check" ${upBusy(u) ? "disabled" : ""}>${tr("检查更新")}</button>`;
   const prompt = !(S.settings && S.settings.update_prompt === false);
-  return section(tr("关于"), `<div class="mx-setting"><div class="mx-setting-main"><div class="mx-setting-name">${tr("版本")}</div><div class="mx-setting-desc">${esc(u.current || st.version || "")} · <span id="up-state">${esc(state)}</span></div>${u.newer && upNotes(u) ? `<div class="mx-setting-desc">${esc(upNotes(u))}</div>` : ""}</div>${TAURI ? btn : ""}</div>`
+  return section(tr("关于"), `<div class="mx-setting"><div class="mx-setting-main"><div class="mx-setting-name">${tr("版本")}</div><div class="mx-setting-desc">${esc(u.current || st.version || "")}<span id="up-state">${state ? ` · ${esc(state)}` : ""}</span></div>${u.newer && upNotes(u) ? `<div class="mx-setting-desc">${esc(upNotes(u))}</div>` : ""}</div>${TAURI ? btn : ""}</div>`
     + setRow(tr("新版本弹窗提醒"), "", `<button class="mx-switch" role="switch" id="up-prompt" aria-checked="${prompt}" aria-label="${tr("新版本弹窗提醒")}"></button>`));
 }
 
@@ -1185,7 +1185,7 @@ async function renderToday() {
     <div class="toolbar-right">${ph && !past ? (phoneStale ? `<span class="note tb-note" title="${esc(phoneLag)}">${tr("手机记录到 {t}", { t: hm(ph.synced_until) })}</span>` : `<span class="note tb-note">${tr("同步至 {t}", { t: ymdhm(ph.synced_until) })}</span>`) : ""}${view === "places" && pview === "often" ? "" : dayPicker(today, past, true)}</div></div>`;
   const nothing = !c.active_sec && !ph && !(pack.phone || {}).total_sec && !sp && !visits.length && !hl && fda !== false;
   const trend = recentDays(today, { c: c.active_sec, p: ph ? ph.total_sec : (pack.phone || {}).total_sec });
-  const overview = nothing ? `${S.days.some((x) => x.date >= addDays(localDay(), -13) && (x.active_sec || x.phone_sec)) ? `<div class="secs-plain">${trend}</div>` : ""}${emptyBlock("day", past ? tr("这一天没有记录") : tr("今天还没有记录"))}` : `<div class="readouts">
+  const overview = nothing ? `${S.days.some((x) => x.date >= addDays(localDay(), -13) && (x.active_sec || x.phone_sec)) ? `<div class="secs-plain">${trend}</div>` : ""}${past ? emptyBlock("day", tr("这一天没有记录")) : S.status && S.status.paused ? emptyBlock("day", tr("已暂停记录"), `<button class="mx-btn mx-btn--secondary mx-btn--sm" id="day-resume">${tr("继续记录")}</button>`) : emptyBlock("day", tr("今天还没有记录"))}` : `<div class="readouts">
         ${readout(tr("在电脑前"), hh(c.active_sec), "h", c.first ? `${c.first}–${c.last}` : tr("还没有记录"))}
         ${!ph && !past && fda === false ? `<div class="ro"><div class="label">${tr("手机")}</div><div class="v"><button class="mx-btn mx-btn--secondary mx-btn--sm" id="fda" title="${tr("完全磁盘访问")}">${tr("去授权")}</button></div></div>` : readout(tr("手机"), hh(ph ? ph.total_sec : (pack.phone || {}).total_sec), "h", phoneCap)}
         ${sp ? readout(tr("对话"), sp.talk_sec < 3600 ? mins(sp.talk_sec) : hh(sp.talk_sec), sp.talk_sec < 3600 ? tr("分钟") : "h", sp.first ? tr("录音 {a}–{b}", { a: hm(sp.first), b: hm(sp.last) }) : past ? tr("这一天没有录音") : tr("今天还没有录音")) : ""}
@@ -1222,6 +1222,8 @@ async function renderToday() {
   $app.classList.toggle("wide", view === "places" && pview === "map");
   if (view === "places" && pview === "map" && visits.length) drawLiveMap(visits, today, PL_SEL.date === today ? PL_SEL.i : null);
   bindOften();
+  const resume = document.getElementById("day-resume");
+  if (resume) resume.onclick = async () => { await call("set_paused", { paused: false }); S.status = await call("get_status"); renderSide(); route(); };
   const fdaBtn = document.getElementById("fda");
   if (fdaBtn) fdaBtn.onclick = () => call("open_permission", { kind: "full_disk_access" });
   const plTabs = document.getElementById("pl-tabs");
@@ -1746,8 +1748,9 @@ function bindTabs(date) {
 }
 /** 手机不写总结（电脑端为准），只看电脑同步来的：不放「现在生成」「重新生成」 */
 const canWrite = () => !(S.status && S.status.mobile);
-/** 总结末尾一行：口径说明（由 Beayy 用……生成，数据截至……）＋「重新生成」 */
-const sumFoot = (note, id) => `<p class="note sum-foot">${esc(trMsg(note || ""))}${canWrite() ? `<button class="mx-btn mx-btn--text mx-btn--sm" id="${id}">${tr("重新生成")}</button>` : ""}</p>`;
+/** 总结末尾一行：数据截至哪一刻＋「重新生成」。文件里写的是「由 Beayy 用……生成，数据截至……」，这里只取时刻 */
+const sumNote = (note) => { const t = /数据截至 (.+?)。?$/.exec(note || ""); return t ? tr("数据截至 {t}", { t: t[1] }) : trMsg(note || ""); };
+const sumFoot = (note, id) => `<p class="note sum-foot">${esc(sumNote(note))}${canWrite() ? `<button class="mx-btn mx-btn--text mx-btn--sm" id="${id}">${tr("重新生成")}</button>` : ""}</p>`;
 /** 还没有总结：一句说明＋「现在生成」（手机上只有说明）。说明写清会自动写，按钮只是不想等时用，免得读成两件事 */
 const sumEmpty = (title, text, id, err) => section(title, `<div class="sum-empty"><span>${esc(canWrite() ? text : tr("总结在电脑上写，写好会同步过来"))}</span>${canWrite() ? `<button class="mx-btn mx-btn--secondary mx-btn--sm" id="${id}">${tr("现在生成")}</button>` : ""}</div>` + (err ? `<div class="mx-field-error">${esc(err)}</div>` : ""));
 /** 一句话（蜡笔横线）＋点评 */
@@ -2792,7 +2795,7 @@ function meVal(metric, unit, v) {
     case "ratio": return { num: String(Math.round(v * 100)), unit: "%" };
     case "count": return { num: v < 10 ? v.toFixed(1) : String(Math.round(v)), unit: PER_DAY[metric] || "" };
     case "steps": return { num: Math.round(v).toLocaleString(LANG === "zh" ? "zh-CN" : "en"), unit: tr("步") };
-    case "per_hour": return { num: v.toFixed(1), unit: tr("次/小时") };
+    case "per_hour": return { num: String(Math.round(v)), unit: tr("次/小时") };
     case "bpm": return { num: String(Math.round(v)), unit: tr("次/分") };
     case "days": return { num: String(Math.round(v)), unit: tr("天") };
     default: return { num: String(Math.round(v * 100) / 100), unit: "" };
@@ -2897,9 +2900,8 @@ function obsRow(o) {
   return `<button class="me-row${v === "wrong" ? " is-wrong" : ""}" data-obs="${esc(o.id)}"><span class="tx">${esc(o.text)}${tag}</span></button>`;
 }
 function traitRow(o) {
-  const n = Math.min(Math.max(o.streak || 1, 1), 6), dots = Array.from({ length: Math.max(n, 3) }, (_, i) => `<i${i < n ? "" : ' class="no"'}></i>`).join("");
   const since = o.first_seen ? tr("{p} 起", { p: periodLabel(o.first_seen) }) : "";
-  return `<button class="me-row trait" data-obs="${esc(o.id)}"><span class="tx">${esc(o.text)}<span class="months" aria-label="${esc(tr("连续 {n} 期", { n }))}">${dots}</span></span><span class="since">${esc(since)}</span></button>`;
+  return `<button class="me-row trait" data-obs="${esc(o.id)}"><span class="tx">${esc(o.text)}</span><span class="since">${esc(since)}</span></button>`;
 }
 
 /** 手机上看的是电脑同步来的整份：问卷、纠正、生成都只在电脑上做 */
@@ -3164,7 +3166,7 @@ function bindVerdict(root, key, id, apply) {
 }
 
 const isDay = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d);
-const evDate = (d) => (isDay(d) ? d.slice(5) : tr("本期"));
+const evDate = (d) => (isDay(d) ? d.slice(5) : tr("这期"));
 
 /** 证据里的指标：名字（基线、上期、表里的某一项另外标）和值 */
 function evMetric(e, metrics) {
@@ -3414,8 +3416,8 @@ function devStatus(d, st) {
 
 /** 每种设备记什么：一行一项 */
 const DEV_RECORDS = {
-  mac: [tr("切换 app 和窗口"), tr("键盘输入和发送（密码框不记）"), tr("点击和滚动"), tr("界面上的文字"), tr("在不在电脑前、锁屏、睡眠"), tr("10 分钟摘要")],
-  win: [tr("切换 app 和窗口"), tr("键盘输入和发送（密码框不记）"), tr("点击和滚动"), tr("界面上的文字"), tr("在不在电脑前、锁屏、睡眠"), tr("10 分钟摘要")],
+  mac: [tr("切换 app 和窗口"), tr("键盘输入和发送（密码框不记）"), tr("点击和滚动"), tr("界面上的文字"), tr("在不在电脑前、锁屏、睡眠"), tr("摘要")],
+  win: [tr("切换 app 和窗口"), tr("键盘输入和发送（密码框不记）"), tr("点击和滚动"), tr("界面上的文字"), tr("在不在电脑前、锁屏、睡眠"), tr("摘要")],
   iphone: [tr("每个 app 在前台的时长"), tr("停留点：到了哪、待了多久")],
   watch: [tr("录音转成的文字，分出说话人"), tr("录音时记下的停留点")],
   android: [tr("每个 app 在前台的时长")],
@@ -3507,7 +3509,7 @@ function evText(e) {
     case "mouse.scroll": return tr("{who}{at}滚了 {n} 格", { who, at, n: e.ticks || 1 });
     case "app.activated": return tr("切到 {app}{w}", { app, w: e.window_title ? ` · ${clip(e.window_title, 50)}` : "" });
     case "window.changed": return tr("{app} 换了窗口{w}", { app, w: e.window_title ? tr("：{t}", { t: clip(e.window_title, 50) }) : "" });
-    case "ui.text": return tr("读到 {app} 的界面文字 {n} 行{s}", { app, n: e.lines || 0, s: e.has_secure_field ? tr("（有密码框，已打码）") : "" });
+    case "ui.text": return tr("读到 {app} 的界面文字 {n} 行{s}", { app, n: e.lines || 0, s: e.has_secure_field ? tr("（密码框没记）") : "" });
     case "heartbeat": return e.state === "idle" ? tr("没在操作，空闲 {d}", { d: durText(e.idle_seconds || 0) }) : tr("在用 {app}", { app });
     case "presence": return e.state === "active" ? tr("回到电脑前") : tr("离开电脑（空闲 {d}）", { d: durText(e.idle_seconds || 0) });
     case "screen.sleep": return tr("屏幕关了");
@@ -4067,8 +4069,8 @@ function loginDialog(mode = "login", email = "", svc = false, after = accountCha
         const box = el.querySelector("#inv-box"), note = el.querySelector("#inv-note");
         if (!box) return;
         box.hidden = !i.invite;
-        note.textContent = i.invite ? tr("没有邀请码也能用：记录都在本机；要多台设备同步，可以在「设置 → 数据 → 同步」里选同步文件夹，或自己部署服务端")
-          : i.open === false ? tr("这台服务器暂停注册了。可以先不登录（记录都在本机），或者在「设置 → 数据 → 同步」里选同步文件夹")
+        note.textContent = i.invite ? tr("没有邀请码也能用，记录都在本机。要多台设备同步，到 设置 → 数据 选网盘（WebDAV）")
+          : i.open === false ? tr("这台服务器暂停注册了。不登录也能用，记录都在本机。要多台设备同步，到 设置 → 数据 选网盘（WebDAV）")
           : i.quota && !svc ? tr("每个账号能存 {q}，满了以后新记录只在本机，不再上传", { q: bytesText(i.quota) }) : "";
       }).catch(() => { const b = el.querySelector("#inv-box"); if (b) b.hidden = false; });
     },
@@ -4450,7 +4452,7 @@ function servicesRows(cf, st) {
   const L = SS.llm || {};
   const amap = cf.has_amap_key && cf.has_amap_js ? tr("Key 已存") : cf.has_amap_key ? tr("缺地图 Key") : tr("还没有 Key");
   const minutes = (sec) => tr("{n} 分钟", { n: numText(Math.round(sec / 60)) }), calls = (n) => tr("{n} 次", { n: numText(n) });
-  const asr = [asrOfficial ? tr("官方") : `${tr("自己的")} · <span class="mono">${esc(hostOf(cf.transcribe_server))}</span>`, asrOfficial ? officialDesc(L.asr, minutes) : "", tr("你在对话里叫「{name}」", { name: esc(cf.speaker_name) })].filter(Boolean).join(" · ")
+  const asr = [asrOfficial ? tr("官方") : `${tr("自己的")} · <span class="mono">${esc(hostOf(cf.transcribe_server))}</span>`, asrOfficial ? officialDesc(L.asr, minutes) : "", cf.speaker_name && cf.speaker_name !== tr("我") && cf.speaker_name !== "我" ? tr("你在对话里叫「{name}」", { name: esc(cf.speaker_name) }) : ""].filter(Boolean).join(" · ")
     + (st.cloud_sync ? `<br>${esc(st.cloud_sync)}` : "");
   // 说明都按「谁的 · 用的什么 · 状态」排
   const map = osm ? tr("OpenStreetMap · 免费，不用 Key") : [mapOfficial ? tr("官方") : tr("自己的"), tr("高德地图"), mapOfficial ? officialDesc(L.map, calls) : amap].filter(Boolean).join(" · ");
@@ -4695,7 +4697,7 @@ function modelDialog() {
       <div id="md-official" ${mode === "official" ? "" : "hidden"}>${state ? `<p class="note">${esc(state)}</p>` : ""}</div>
       <div id="md-custom" class="stack" ${mode === "custom" ? "" : "hidden"}>`
       + dlgField("gw", tr("接口地址"), { value: cf.gateway, mono: true, ph: cf.default_gateway, help: tr("兼容 OpenAI 接口，到 /v1 为止") })
-      + dlgField("md", tr("模型"), { value: cf.model_segment, mono: true, ph: cf.default_model || tr("比如 gpt-4.1-mini"), help: tr("10 分钟摘要和日总结都用它。") })
+      + dlgField("md", tr("模型"), { value: cf.model_segment, mono: true, ph: cf.default_model || tr("比如 gpt-4.1-mini"), help: tr("摘要和总结都用它。") })
       + dlgField("key", tr("密钥"), { type: "password", mono: true, ph: ks === "env" ? tr("在用环境变量里的") : ks ? KEEP : "sk-…", help: "" })
       + (cf.default_gateway ? `<button class="mx-btn mx-btn--text mx-btn--sm" style="align-self:flex-start" id="md-reset">${tr("恢复默认地址和模型")}</button>` : "") + `</div>`
       + (mobile ? "" : `<div class="mx-field"><label>${tr("摘要间隔")}</label><div class="mx-seg" role="tablist" id="md-every">${[10, 20, 30, 60].map((k) => `<button role="tab" aria-selected="${k === every}" class="${k === every ? "is-on" : ""}" data-v="${k}">${tr("{n} 分钟", { n: k })}</button>`).join("")}</div><p class="note">${tr("越长越省 token，细节越少")}</p></div>`),
@@ -4721,7 +4723,7 @@ function modelDialog() {
       if (mode === "official") { await saveSome({ model_mode: "official" }); SS.llm = null; return renderSettings(); }
       const gw = dlgVal(el, "gw").replace(/\/+$/, ""), md = dlgVal(el, "md"), key = dlgVal(el, "key");
       if (!isUrl(gw)) throw tr("接口地址要以 https:// 开头，比如 https://api.openai.com/v1");
-      if (!md) throw tr("填一个模型名。");
+      if (!md) throw tr("填一个模型。");
       await saveSome({ model_mode: "custom", gateway: gw, model_segment: md, model_daily: md });
       if (key) { try { await call("set_api_key", { key }); } catch (x) { throw tr("地址和模型存好了，密钥没存进去，再存一次密钥：{err}", { err: x }); } S.settings = await call("get_settings"); }
       renderSettings();
@@ -4823,7 +4825,7 @@ function syncServerDialog(after) {
 }
 
 /** 模型用量：最近 30 天每天的 token（输入＋输出），按用途分。官方模型的本月额度写在设置「AI」的模型那一行 */
-const USE_KINDS = { money: tr("收支"), segment: tr("10 分钟摘要"), hourly: tr("小时摘要"), daily: tr("日总结"), weekly: tr("周总结"), monthly: tr("月总结"), tag: tr("整理标签"), alias: tr("合并项目"), portrait: tr("画像"), portrait_backfill: tr("以前的画像"), other: tr("其他") };
+const USE_KINDS = { money: tr("收支"), segment: tr("摘要"), hourly: tr("小时摘要"), daily: tr("日总结"), weekly: tr("周总结"), monthly: tr("月总结"), tag: tr("整理标签"), alias: tr("合并项目"), portrait: tr("画像"), portrait_backfill: tr("以前的画像"), other: tr("其他") };
 async function usageDialog() {
   let u;
   try { u = await call("llm_usage"); } catch (x) { return alert(String(x)); }
@@ -4898,7 +4900,7 @@ async function renderOnboarding() {
      <div class="mx-seg" role="tablist" id="ob-mode" style="margin-bottom:var(--space-4)">${[["official", tr("官方")], ["custom", tr("自己的")]].map(([k, v]) => `<button role="tab" aria-selected="${k === OB.mode}" class="${k === OB.mode ? "is-on" : ""}" data-v="${k}">${v}</button>`).join("")}</div>
      ${OB.mode === "official" ? (who ? `<p class="note">${tr("已登录 {email}", { email: esc(who) })}</p>`
        : `<div class="btns sync-btns"><button class="mx-btn mx-btn--secondary" id="ob-signup">${tr("注册")}</button><button class="mx-btn mx-btn--text" id="ob-login">${tr("已有账号，登录")}</button></div>`) : `<div class="stack"><div class="mx-field"><label for="ob-gw">${tr("接口地址")}</label><input class="mx-input mono" id="ob-gw" value="${esc(S.draft.gateway || "https://api.openai.com/v1")}"></div>
-       <div class="mx-field"><label for="ob-model">${tr("模型名")}</label><input class="mx-input mono" id="ob-model" value="${esc(S.draft.model_segment || "")}" placeholder="${tr("比如 gpt-4.1-mini")}"></div>
+       <div class="mx-field"><label for="ob-model">${tr("模型")}</label><input class="mx-input mono" id="ob-model" value="${esc(S.draft.model_segment || "")}" placeholder="${tr("比如 gpt-4.1-mini")}"></div>
        <div class="mx-field"><label for="ob-key">${tr("密钥")}</label><input class="mx-input mono" id="ob-key" type="password" autocomplete="off" placeholder="${S.settings.has_api_key ? tr("已经存过一把，不改就留空") : "sk-…"}"></div>
        <div class="btns sync-btns"><button class="mx-btn mx-btn--secondary mx-btn--sm" id="ob-test" ${OB.busy ? "disabled" : ""}>${OB.busy ? tr("测试中…") : tr("存下并测试一下")}</button></div></div>`}`,
     `<h2>${tr("同步")}</h2>

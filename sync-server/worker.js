@@ -78,7 +78,7 @@ async function route(req, env) {
   }
 
   const who = await auth(req, env);
-  if (!who) return json({ error: "没登录或令牌不对" }, 401);
+  if (!who) return json({ error: "登录失效了，到 设置 → 数据 重新登录" }, 401);
   const user = who.user;
 
   if (p[1] === "blob" && p.length === 4) {
@@ -251,7 +251,7 @@ async function v2(req, env, p, url) {
   }
 
   const who = await auth(req, env);
-  if (!who) return json({ error: "没登录或令牌不对" }, 401);
+  if (!who) return json({ error: "登录失效了，到 设置 → 数据 重新登录" }, 401);
   const user = who.user;
   // v1 账号设邮箱和主密码（迁移）：用旧的共用令牌登录着，把同一把数据密钥包一层存上来
   if (p[0] === "claim" && M === "POST") {
@@ -270,7 +270,7 @@ async function v2(req, env, p, url) {
   if (p[0] === "amap" && p.length >= 2 && M === "GET") return amapRest(env, user, p.slice(1).join("/"), url);
   if (p[0] === "amap-js" && M === "GET") return amapJsConfig(env, user, url);
   if (p[0] === "ticket" && M === "GET") {
-    if (!env.TICKET_SECRET) return json({ error: "服务器没配转写票据" }, 503);
+    if (!env.TICKET_SECRET) return json({ error: "这台服务器没开转写" }, 503);
     // 票据是给官方服务（hk2）用的，分转写和地图两种：没开通、停用、这一项本月用完就不发
     const kind = url.searchParams.get("for") === "map" ? "map" : "asr";
     const q = await quota(env, user, kind);

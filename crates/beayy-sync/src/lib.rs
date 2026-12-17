@@ -1870,7 +1870,7 @@ pub fn ticket_for(root: &Path, kind: &str) -> Result<(String, i64), String> {
         return Err(err_of(r));
     }
     let v: Value = r.body_mut().read_json().map_err(|e| e.to_string())?;
-    Ok((v["ticket"].as_str().ok_or("服务器没给票据")?.to_string(), v["expires"].as_i64().unwrap_or(0)))
+    Ok((v["ticket"].as_str().ok_or("服务器没有返回转写凭证，稍后再试")?.to_string(), v["expires"].as_i64().unwrap_or(0)))
 }
 
 /// 取一块密文并解开
