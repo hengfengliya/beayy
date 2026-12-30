@@ -59,15 +59,16 @@ ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ```
 
-## three.js（mrdoob/three.js）
+## three.js 和 meshoptimizer
 
-- 用到：「我」页 16 型卡上的 3D 小人（`ui/figure.js`、`ui/figure-sdf.js`）。`ui/vendor/three/` 里是 r171 的 `three.module.min.js`、`three.core.min.js` 原样；`examples/jsm/geometries/RoundedBoxGeometry.js` 和 `examples/jsm/environments/RoomEnvironment.js`（只把 `from 'three'` 改成相对路径）；`mc-tables.js` 是从 `examples/jsm/objects/MarchingCubes.js` 摘出的 edgeTable、triTable 两张表（Paul Bourke 公开的 Marching Cubes 查找表）。
-- 许可证：MIT，原文见 `ui/vendor/three/LICENSE`。
+- 「我」页的 3D 人物使用 three.js r171（含 GLTFLoader）和随包的 [meshoptimizer](https://github.com/zeux/meshoptimizer) 0.18 解码器。源代码入口为 `tools/figure/viewer.js`，生成的本地资源是 `ui/figure.js`。
+- 两者均使用 MIT 许可证。three.js 的原文另见 `ui/vendor/three/LICENSE`。
 
 ```
 The MIT License
 
 Copyright © 2010-2024 three.js authors
+Copyright (C) 2016-2022, by Arseny Kapoulkine
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

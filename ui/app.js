@@ -3009,7 +3009,22 @@ function bindPortrait(d) {
   $app.querySelectorAll("[data-card]").forEach((b) => (b.onclick = () => { const c = d.cards.find((x) => x.dim === b.dataset.card); if (c) cardDrawer(c, b); }));
 }
 
-/** 小人：three 是 ES 模块，用到才加载；加载不了（没有 WebGL）就只留底色 */
+// 手机的网页从 file:// 打开，不能靠 fetch 取模型。首次进入画像时再加载含模型的脚本。
+const figureScripts = new Map();
+function figureScript(src, key) {
+  if (!figureScripts.has(src)) {
+    const loaded = new Promise((resolve, reject) => {
+      const js = document.createElement("script");
+      js.src = src;
+      js.onload = () => window[key] ? resolve(window[key]) : reject(new Error(src));
+      js.onerror = reject;
+      document.head.appendChild(js);
+    }).catch((err) => { figureScripts.delete(src); throw err; });
+    figureScripts.set(src, loaded);
+  }
+  return figureScripts.get(src);
+}
+const loadFigure = () => figureScript("figure.js", "BeayyFigure");
 // 围巾的颜色：投入最多的项目，同一个项目每期都是同一种颜色
 const FIG_ACCENT = [0x7fa48f, 0xd98b6a, 0x8aa3c7, 0xe6c56f, 0xb58bb0, 0x6fa3a0];
 function figureMods(d) {
@@ -3018,18 +3033,33 @@ function figureMods(d) {
   if (f.project) { let h = 0; for (const c of f.project) h = (h * 31 + c.codePointAt(0)) >>> 0; mods.accent = FIG_ACCENT[h % FIG_ACCENT.length]; }
   return mods;
 }
-/** 没有 WebGL（或小人出错）时换成一张静态图；没判的位按第一个选项找图 */
-function figureStill(cv) {
-  const code = (cv.dataset.code + "____").slice(0, 4).split("").map((x, i) => (x === "_" ? "NDSK"[i] : x)).join("");
-  const img = document.createElement("img");
-  img.src = `figure/${code}.webp`; img.alt = cv.getAttribute("aria-label") || ""; img.className = "t16-still";
-  cv.replaceWith(img);
+// 没判全时使用中性备图，避免给未知维度指定结论。
+async function stillFigure(code) {
+  // file:// 的图片直接画上去会让画布不能导出，备图用本地 WebP 数据地址。
+  const images = await figureScript("figure-stills.js", "BeayyStills");
+  const img = new Image();
+  img.src = images[code] || images.neutral;
+  await img.decode();
+  return img;
 }
-function mountFigure() {
+async function mountFigure() {
   const cv = document.getElementById("me-fig");
-  if (ME.fig) { try { ME.fig.stop(); } catch (e) {} ME.fig = null; }
+  ME.fig?.stop(); ME.fig = null;
   if (!cv) return;
-  import("./figure.js").then((m) => { if (cv.isConnected) ME.fig = m.mount(cv, cv.dataset.code, figureMods(ME.data)); }).catch(() => { if (cv.isConnected) figureStill(cv); });
+  try {
+    const m = await loadFigure();
+    if (!cv.isConnected) return;
+    ME.fig = m.mount(cv, cv.dataset.code, figureMods(ME.data));
+    await ME.fig.ready;
+  } catch (e) {
+    if (!cv.isConnected) return;
+    ME.fig = null;
+    const img = await stillFigure(cv.dataset.code).catch(() => null);
+    if (!img || !cv.isConnected) return;
+    img.alt = cv.getAttribute("aria-label") || "";
+    img.className = "t16-still";
+    cv.replaceWith(img);
+  }
 }
 
 // ---------- 分享图：1080×1440（3:4），小人、型名、型码、4 条轴、一句话画像、beayy.com ----------
@@ -3051,16 +3081,19 @@ async function shareImage(d) {
   const x = c.getContext("2d");
   x.fillStyle = "#f6f2eb"; x.fillRect(0, 0, W, H);
   x.fillStyle = "#ece5da"; x.beginPath(); x.roundRect(P, P, W - 2 * P, 780, 36); x.fill();
-  // 小人：另开一块画布按这个尺寸画一张
-  const fc = document.createElement("canvas"); fc.width = W - 2 * P; fc.height = 780; fc.style.cssText = `position:fixed;left:-9999px;width:${fc.width}px;height:${fc.height}px`;
-  document.body.appendChild(fc);
+  // 单独绘制正面，不打断卡片上的拖动。3D 不可用时，分享图也用同一份备图。
+  const fc = document.createElement("canvas"); fc.width = W - 2 * P; fc.height = 780;
+  let fig;
   try {
-    const m = await import("./figure.js");
-    const f = m.mount(fc, t.code || "____", figureMods(d), { still: true, light: true, fov: 21 });
-    const shot = await f.snapshot(W - 2 * P, 780);
-    x.drawImage(shot, P, P); f.stop();
-  } catch (e) { /* 没有 WebGL：分享图里不放小人 */ }
-  fc.remove();
+    const m = await loadFigure();
+    fig = m.mount(fc, t.code || "____", figureMods(d), { still: true, light: true });
+    x.drawImage(await fig.snapshot(fc.width, fc.height), P, P);
+  } catch (e) {
+    const img = await stillFigure(t.code);
+    x.drawImage(img, (W - fc.height) / 2, P, fc.height, fc.height);
+  } finally {
+    fig?.stop();
+  }
   let y = P + 780 + 92;
   x.fillStyle = "#8a8176"; x.font = `600 30px ${sans}`; x.letterSpacing = "8px"; x.fillText((t.code || "").replace(/_/g, "?"), P, y); x.letterSpacing = "0px";
   y += 84;
@@ -4970,6 +5003,7 @@ async function route() {
   // 设置在电脑上是盖在页面上的弹层：底下那页不动，关掉回到它
   if (S.page !== "settings") { SET.back = key; dropSettings(); }
   if (S.page === "settings" && setModal()) return routeSettings(tk);
+  if (ME.fig && (S.page !== "me" || arg === "direction")) { ME.fig.stop(); ME.fig = null; }
   markNav(S.page);
   try {
     if (!S.days.length && !S.status) await boot();
