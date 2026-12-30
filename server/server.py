@@ -26,6 +26,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import FastAPI, Header, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -276,6 +277,6 @@ async def amap_js_proxy(ticket: str, path: str, request: Request):
     host = "https://webapi.amap.com" if path.startswith("v4/map/styles") else "https://fmap01.amap.com" if path.startswith("v3/vectormap") else "https://restapi.amap.com"
     q = list(request.query_params.multi_items()) + [("jscode", AMAP_JS_CODE)]
     body = await request.body() if request.method == "POST" else None
-    r = fetch(f"{host}/{path}?{urllib.parse.urlencode(q)}", request.method, body)
+    r = await run_in_threadpool(fetch, f"{host}/{path}?{urllib.parse.urlencode(q)}", request.method, body)
     r.headers["access-control-allow-origin"] = "*"
     return r

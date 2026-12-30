@@ -24,6 +24,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from fastapi import APIRouter, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse, Response
 
 SYNC = Path(os.environ.get("BEAYY_SYNC_DIR", "data/sync"))
@@ -784,6 +785,15 @@ async def password(request: Request):
     return {"ok": True}
 
 
+def ask_gateway(req):
+    """调模型网关，要等几十秒：只在线程池里跑，不能直接写进 async 接口（会卡住整个进程，大家的同步都没响应，2026-12-30）"""
+    try:
+        with urllib.request.urlopen(req, timeout=170) as r:
+            return r.status, r.read()
+    except urllib.error.HTTPError as e:
+        return e.code, e.read()
+
+
 @router.post("/v2/llm/chat/completions")
 async def llm(request: Request):
     """官方模型：开通了的账号经这里调，真正的模型密钥只在服务器上。按月记 token，超额、没开通、停用都拒绝"""
@@ -809,10 +819,7 @@ async def llm(request: Request):
     req = urllib.request.Request(LLM_GATEWAY.rstrip("/") + "/chat/completions", data=json.dumps(out).encode(), method="POST",
                                  headers={"content-type": "application/json", "authorization": f"Bearer {LLM_KEY}", "user-agent": LLM_UA})
     try:
-        with urllib.request.urlopen(req, timeout=170) as r:
-            status, text = r.status, r.read()
-    except urllib.error.HTTPError as e:
-        status, text = e.code, e.read()
+        status, text = await run_in_threadpool(ask_gateway, req)
     except Exception:
         return json_resp({"error": "官方模型出错（连不上）"}, 502)
     try:
