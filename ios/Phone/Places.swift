@@ -75,12 +75,23 @@ final class Places: NSObject, ObservableObject, CLLocationManagerDelegate {
     }
 
     func requestPermission() {
-        if auth == .notDetermined { manager.requestWhenInUseAuthorization() }
+        if auth == .notDetermined { ask() }
         else if auth == .authorizedWhenInUse && !UserDefaults.standard.bool(forKey: "askedAlways") {
             UserDefaults.standard.set(true, forKey: "askedAlways")
             manager.requestAlwaysAuthorization()  // 系统只问一次，之后得去设置里改
         }
         else if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+    }
+
+    /// 登录了、还没问过定位：打开 app 就问一次（重装、换手机后授权会清空，不问就一直记不到地点）
+    func askIfNeeded() {
+        if manager.authorizationStatus == .notDetermined && Account.shared.credentials != nil { ask() }
+    }
+
+    /// 从头问：授权被系统清空过的话，「始终」那一步也要重新问
+    private func ask() {
+        UserDefaults.standard.set(false, forKey: "askedAlways")
+        manager.requestWhenInUseAuthorization()
     }
 
     private func updateAuth() {

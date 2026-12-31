@@ -4671,7 +4671,7 @@ function phoneSection() {
   const rec = n.pending || 0, stops = n.pending_place_days || 0;
   const left = rec && stops ? tr("还有 {n} 段录音、{m} 天停留点没传", { n: rec, m: stops }) : rec ? tr("还有 {n} 段录音没传", { n: rec }) : stops ? tr("还有 {m} 天停留点没传", { m: stops }) : n.last_upload ? tr("都传完了") : "";
   return section(tr("这台手机"),
-    setRow(tr("位置"), loc[0] ? (n.precise ? tr("记停留点用") : tr("「精确位置」关着，停留点会不准")) : tr("改成「始终」才能记停留点"), `${pill(loc[0] && n.precise, loc[1])}${loc[0] && n.precise ? "" : smallBtn("ph-settings", tr("去设置"))}`)
+    setRow(tr("位置"), loc[0] ? (n.precise ? tr("记停留点用") : tr("「精确位置」关着，停留点会不准")) : tr("改成「始终」才能记停留点"), `${pill(loc[0] && n.precise, loc[1])}${loc[0] && n.precise ? "" : smallBtn("ph-settings", n.location === "not_determined" ? tr("允许") : tr("去设置"))}`)
     + setRow(tr("手表"), n.watch_updated ? tr("状态更新于 {t}", { t: ago(n.watch_updated) }) : "", pill(!!n.watch_recording, n.watch_recording ? tr("在录") : tr("没在录")))
     + setRow(tr("用这台 iPhone 录"), n.phone_recording ? tr("在录，{t} 开始", { t: ago(n.phone_since) }) : "", `<button class="mx-switch" role="switch" id="ph-rec" aria-checked="${!!n.phone_recording}" aria-label="${tr("用这台 iPhone 录")}"></button>`)
     + health
@@ -4687,7 +4687,11 @@ function bindPhone() {
   if (!SS.nativeAt || Date.now() - SS.nativeAt > 5e3) { SS.nativeAt = Date.now(); load(); }
   const act = (name) => call("native_action", { name }).then(() => setTimeout(() => { SS.nativeAt = 0; renderSettings(); }, 800)).catch((x) => alert(String(x)));
   const on = (id, f) => { const el = document.getElementById(id); if (el) el.onclick = f; };
-  on("ph-settings", () => act("open_settings"));
+  // 系统弹窗连着两步（使用期间、始终），等人点完：最多看 30 秒，每秒刷新一次状态
+  on("ph-settings", async () => {
+    await act("open_settings");
+    for (let i = 0; i < 30 && SS.tab === "phone" && SS.native && !["always", "denied"].includes(SS.native.location); i++) { await new Promise((r) => setTimeout(r, 1000)); await load(); }
+  });
   on("ph-rec", () => act(SS.native && SS.native.phone_recording ? "record_stop" : "record_start"));
   on("ph-voice", () => act("voiceprint"));
   on("ph-up", () => act("upload_now"));

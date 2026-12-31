@@ -41,6 +41,7 @@ struct BeayyPhoneApp: App {
                 ICloud.start()  // 中途在设置里开了 iCloud 云盘
                 Uploader.shared.uploadPending()
                 Task { await Account.shared.refreshConfig() }
+                Places.shared.askIfNeeded()
                 Places.shared.retryNames()  // 当时没网、高德出错没取到名的再取一次
                 if Health.shared.asked { Health.shared.kick(nil) }  // 锁屏时没读成的接着读
                 Recorder.shared.resumeIfWanted()

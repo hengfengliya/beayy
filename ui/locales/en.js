@@ -659,6 +659,7 @@ window.I18N_EN = {
   "「精确位置」关着，停留点会不准": "“Precise Location” is off, so stops will be inaccurate",
   "改成「始终」才能记停留点": "Set to “Always” to record stops",
   "去设置": "Open Settings",
+  "允许": "Allow",
   "在录": "Recording",
   "没在录": "Not recording",
   "用这台 iPhone 录": "Record with this iPhone",

@@ -119,8 +119,8 @@ final class NativeUI: ObservableObject {
             case "voiceprint": showVoiceprint = true
             case "record_start": Recorder.shared.start()
             case "record_stop": Recorder.shared.stop()
-            case "open_settings":
-                if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+            // 没问过的先弹系统授权：没问过之前，系统设置里根本没有「位置」这一行
+            case "open_settings": Places.shared.requestPermission()
             case "upload_now": Uploader.shared.uploadPending()
             case "health_connect": Task { await Health.shared.connect() }
             case "health_read": Health.shared.kick(nil)
