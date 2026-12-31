@@ -66,6 +66,6 @@
 .ag.slim { grid-template: "now" auto "disc" auto "list" auto / minmax(0, 1fr); height: auto; } .ag.slim.solo { grid-template: "disc" auto "list" auto / minmax(0, 1fr); }
 .ag.slim .ag-stage { height: min(100vh - 150px, 600px); } .ag.slim .ag-now-card { max-height: none; }
 
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .ag { --pop: #28302d; --due: #ef8a68; } :root:not([data-theme="light"]) .ag-disc:not(.top) { box-shadow: 0 0 0 1px rgba(255,255,255,.05), 0 30px 70px rgba(0,0,0,.5); } }
-:root[data-theme="dark"] .ag { --pop: #28302d; --due: #ef8a68; } :root[data-theme="dark"] .ag-disc:not(.top) { box-shadow: 0 0 0 1px rgba(255,255,255,.05), 0 30px 70px rgba(0,0,0,.5); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .ag { --pop: #1f1f24; --due: #ef8a68; } :root:not([data-theme="light"]) .ag-disc:not(.top) { box-shadow: 0 0 0 1px rgba(255,255,255,.05), 0 30px 70px rgba(0,0,0,.5); } }
+:root[data-theme="dark"] .ag { --pop: #1f1f24; --due: #ef8a68; } :root[data-theme="dark"] .ag-disc:not(.top) { box-shadow: 0 0 0 1px rgba(255,255,255,.05), 0 30px 70px rgba(0,0,0,.5); }
 @media (prefers-reduced-motion: reduce) { .ag *, .ag { animation: none !important; transition: none !important; } }
