@@ -46,6 +46,16 @@
 | `get_profile` / `save_profile` | — ／ `{ name, avatar: data URL 或 null }` | `{ name, avatar, email }` ／ `null` |
 | `list_projects` | — | `[{ name, domain, sec, last, aliases }]` |
 | `merge_project` / `set_project_domain` | `{ from, into }` ／ `{ project, domain }` | `null` |
+| `frames_state` / `set_frames` / `clear_frames` | `{}` ／ `{ on }` ／ `{}` | `{supported, on, granted, bytes, keep_days}` ／ `null` ／ `null`。画面回放，默认关，每分钟一张，留 7 天，只在本机；「只记时长的 app」和无痕窗口从画面里抠掉，正在用它们时不截 |
+| `get_frames` / `get_frame` | `{ date, start, end }` ／ `{ date, name }` | `[{at, name}]` ／ data URL |
+| `get_agents` | `{ date }` | 那天的智能体会话（Claude Code、Codex 本机日志）：每个会话什么时候在干、什么时候在等你、花费估算；只读、不联网 |
+| `open_agent` | `{ app, go }` | 在 Claude 或 ChatGPT 里打开那个会话（`go` 取自 `get_agents`，空的打不开） |
+| `get_brief` / `generate_brief` | `{ date }` | 那天的早报；没写过时 `get_brief` 只回 `{ready, busy}` |
+| `mark_brief` | `{ date, id, mark?, prompt? }` | mark：`opened` `dismissed` `done` `handed`，空＝撤回；id 空＝看过了 |
+| `brief_open` / `brief_handoff` | `{ date, id }` | 浏览器打开那条 ／ 打开 AI 会话并带上指令，回 `{app}` |
+| `tap` | — | 触控板轻震一下（滑卡片过线时） |
+| `brief_image` | `{ date, name }` | data URL |
+| `edit_event` | `{ date, start, end, title, activity, mark?, seen? }`：手改一张事件卡；空＝用自动的，都空＝还原。mark：`focus`／`slip`／`none`。seen：在「过一遍」里过目了。存 `event_edits/日期.json`，只在本机 | `null` |
 | `get_icons` | `{ "ids": [bundle id], "phone": bool }` | `{ id: { "icon": "data:image/png;base64,…" 或 null, "name": App Store 上的名字或 null } }`。电脑取本机图标；手机查 App Store（先中国区再美区），查不到的苹果自带 app 用 Mac 上对应的；缓存在 `Beayy/icons/` |
 | `open_permission`（kind 另可为 screentime：打开系统设置的屏幕使用时间页） | `{ "kind": "accessibility" \| "input_monitoring" \| "full_disk_access" }` | `null`（打开系统设置对应页） |
 | `open_data_dir` | — | `null` |
@@ -99,3 +109,5 @@
 **苹果健康（10-29）**：`get_day` 多 `health`（没有健康数据为 null）：`{ device, sleep: 昨晚（前一天 18:00 到当天 18:00）{ start, end, asleep_sec, inbed_sec, awake_sec, core_sec, deep_sec, rem_sec, staged（有手表分期）, blocks: [{start, end, stage: "asleep"/"awake"/"core"/"deep"/"rem"}] } 或 null, sleep_blocks: 当天 0–24 点内的睡眠段（一天的形状画它）, activity: { steps, active_kcal, basal_kcal, exercise_min, stand_hours, distance_m, flights, step_hours: {"09": 步} }, heart: { avg, min, max, n, resting, hrv_ms }, workouts: [{ name, start, end, sec, kcal, distance_m, avg_hr, source }], moods: [{ at, valence（-1～1）, kind, labels, associations }], mindful_sec, others: [{ type, name, agg: "sum"/"avg"/"count", value, min, max, unit, n }] }`（`src-tauri/src/health.rs`，数据见 数据源/数据源_20261029_苹果健康.md）。`get_range` 每天多 `sleep_sec`、`steps`。MCP 的 `get_day` 也带 `health`（不含睡眠段）。
 
 **画像（12-16）**：指标层见 `crates/beayy-profile`（`beayy --profile-rebuild`、`--profile-dump <键>`）；解读和画像由 `src-tauri/src/profile.rs` 调模型，`--portrait <键>` 手动出一版、`--portrait-material <键>` 只看材料。定时挂在日总结的补写（`daily::catch_up`）后面：数据满 7 天出第一份周画像，之后每周一出上周、每月 1 日出上月、1 月 1 日出去年，一轮最多一份，失败隔 1、2、4、8 小时再试（`profile/portrait/state.json`），日志 `logs/portrait.log`。
+
+**事件卡（12-30）**：`get_day` 多 `events`（没有为空数组）：按事切好的卡片，`[{ start, end, title, summary, done: [{at, text}]（做成的事，主线和顺手的都算，没有为空数组）, steps: [{at, text}], also: [顺手做的别的事], project, activity, active_sec, apps: [bundle id] }]`，按时间先后。由 beayy-summary 的 `events.rs` 在每轮摘要后写到 `<data_root>/events/YYYY-MM-DD.json`，最近一小时左右的还没切，网页用小时摘要和 10 分钟摘要顶上。调试：`beayy --events [日期]`。 每张卡带 `state`（`focus` 专注／`mid` 中性／`slip` 分心，消遣为空）、`auto`（不看手标时的判断）、`slip_sec`；`get_day` 另有 `review: { focus_sec, mid_sec, slip_sec }`。规则只在 beayy-summary 的 `review.rs`，页面和 MCP 都读这里。 手机：`phone.blocks` 是按类别切开的时间线 `[{ start, end, sec, group, apps }]`，`phone.groups` 是各类合计，类别和电脑的一级类型相同，app 归哪类只写在 beayy-summary 的 `phone.rs`。

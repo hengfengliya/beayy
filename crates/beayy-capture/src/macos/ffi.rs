@@ -72,6 +72,9 @@ extern "C" {
         max: CFIndex,
         used: *mut CFIndex,
     ) -> CFIndex;
+    /// callbacks 传空：数组里直接放数字（窗口号），不 retain
+    pub fn CFArrayCreate(alloc: CFTypeRef, values: *const *const c_void, count: CFIndex, callbacks: *const c_void) -> CFTypeRef;
+    pub fn CFURLCreateFromFileSystemRepresentation(alloc: CFTypeRef, buf: *const u8, len: CFIndex, is_dir: Boolean) -> CFTypeRef;
     pub fn CFArrayGetCount(a: CFTypeRef) -> CFIndex;
     pub fn CFDictionaryGetValue(d: CFTypeRef, key: CFTypeRef) -> CFTypeRef;
     pub fn CFNumberGetValue(n: CFTypeRef, ty: CFIndex, out: *mut c_void) -> Boolean;
@@ -131,10 +134,29 @@ extern "C" {
     /// state 0＝combinedSessionState，type !0＝任意输入
     pub fn CGEventSourceSecondsSinceLastEventType(state: i32, ty: u32) -> f64;
     pub static kCGWindowOwnerPID: CFStringRef;
+    pub static kCGWindowName: CFStringRef;
+    pub static kCGWindowNumber: CFStringRef;
+    pub fn CGMainDisplayID() -> u32;
+    pub fn CGDisplayBounds(display: u32) -> CGRect;
+    pub fn CGPreflightScreenCaptureAccess() -> bool;
+    pub fn CGRequestScreenCaptureAccess() -> bool;
     pub static kCGWindowBounds: CFStringRef;
     pub static kCGWindowAlpha: CFStringRef;
     pub fn CGWindowListCopyWindowInfo(option: u32, relative_to: u32) -> CFTypeRef;
     pub fn CGRectMakeWithDictionaryRepresentation(dict: CFTypeRef, rect: *mut CGRect) -> bool;
+}
+
+#[link(name = "ImageIO", kind = "framework")]
+extern "C" {
+    pub static kCGImageDestinationLossyCompressionQuality: CFStringRef;
+    pub static kCGImageDestinationImageMaxPixelSize: CFStringRef;
+    pub fn CGImageDestinationCreateWithURL(url: CFTypeRef, ty: CFStringRef, count: usize, opts: CFTypeRef) -> CFTypeRef;
+    pub fn CGImageDestinationAddImage(dest: CFTypeRef, image: CFTypeRef, props: CFTypeRef);
+    pub fn CGImageDestinationFinalize(dest: CFTypeRef) -> bool;
+}
+
+extern "C" {
+    pub fn dlsym(handle: *mut c_void, symbol: *const std::os::raw::c_char) -> *mut c_void;
 }
 
 pub type AXObserverCallback = extern "C" fn(AXObserverRef, AXUIElementRef, CFStringRef, *mut c_void);

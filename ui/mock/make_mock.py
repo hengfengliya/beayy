@@ -372,7 +372,7 @@ def make_day(d, i, rnd, chapter, chap_words):
         visits.append(v)
 
     out = {"date": d.isoformat(), "computers": sorted({s["device"] for s in segs}) or [MAC], "device_names": {MAC: "MacBook Pro", WIN: "书房台式机"},
-           "segments": segs, "hours": hours, "phone": phone, "places": {"visits": visits}, "speech": None, "summary_md": None,
+           "segments": segs, "events": event_cards(segs), "hours": hours, "phone": phone, "places": {"visits": visits}, "speech": None, "summary_md": None,
            "work": work_tree(segs)}
     if today:
         spans = [[s["start"], (datetime.fromisoformat(s["start"].replace("Z", "+00:00")) + timedelta(seconds=s["active_sec"])).strftime("%Y-%m-%dT%H:%M:%SZ")] for s in segs]
@@ -384,6 +384,29 @@ def make_day(d, i, rnd, chapter, chap_words):
         out["pack"] = {"date": d.isoformat(), "partial": False, "generated_at": f"{d + timedelta(days=1)} 00:10", "computer": computer,
                        "phone": {k: phone[k] for k in ("total_sec", "pickups", "late_sec", "hours")}}
     return out, after
+
+
+def event_cards(segs):
+    """事件卡（crates/beayy-summary/src/events.rs 的样子）：同一件事连着的 10 分钟合成一张，经过取各段里不重复的说明"""
+    out = []
+    for s in sorted((s for s in segs if s["kind"] == "10min" and s.get("source") == "beayy"), key=lambda s: s["start"]):
+        c = out[-1] if out and out[-1]["title"] == s["title"] and s["start"] <= out[-1]["_near"] else None
+        if not c:
+            c = {"start": s["start"], "title": s["title"], "summary": s["description"], "result": "", "steps": [], "also": [],
+                 "project": next((p["project"] for p in s["parts"] if p["project"]), ""), "activity": s["parts"][0]["activity"] if s["parts"] else "",
+                 "active_sec": 0, "apps": []}
+            out.append(c)
+        c["end"] = s["end"]
+        c["_near"] = iso(datetime.fromisoformat(s["end"].replace("Z", "+00:00")) + timedelta(minutes=30))
+        c["active_sec"] += s["active_sec"]
+        c["apps"] += [a for a in s["apps"] if a not in c["apps"]]
+        if s["description"] not in [x["text"] for x in c["steps"]]:
+            c["steps"].append({"at": s["start"], "text": s["description"]})
+    for c in out:
+        del c["_near"]
+        if len(c["steps"]) < 2:
+            c["steps"] = []
+    return out
 
 
 def work_tree(segs):

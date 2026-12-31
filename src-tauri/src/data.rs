@@ -11,6 +11,10 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::path::PathBuf;
 
+/// 周、月页的图
+#[path = "charts.rs"]
+pub mod charts;
+
 const PICKUP_GAP: f64 = 60.0;
 const HARD_STOP: u32 = 21;
 const LOCK_ID: &str = "com.apple.SleepLockScreen";
@@ -178,15 +182,10 @@ pub(crate) fn phone_of(date: NaiveDate) -> Option<Value> {
     phone_day(phone_events().as_slice(), date, &app_names())
 }
 
-fn phone_day(ev: &[PhoneEv], date: NaiveDate, names: &HashMap<String, String>) -> Option<Value> {
-    if ev.is_empty() {
-        return None;
-    }
+/// 某天手机前台的每一段（起、止、包名），按先后；含锁屏
+fn phone_spans(ev: &[PhoneEv], date: NaiveDate) -> Vec<(f64, f64, String)> {
     let (s, e) = day_bounds(date);
     let (s0, e0) = (s.timestamp() as f64, e.timestamp() as f64);
-    let stop = (s + Duration::hours(HARD_STOP as i64)).timestamp() as f64;
-    let dawn_end = (s + Duration::hours(5)).timestamp() as f64;
-    let synced = ev.iter().map(|x| x.t).fold(f64::MIN, f64::max);
     let mut spans: Vec<(f64, f64, String)> = Vec::new();
     let mut opened: HashMap<&str, f64> = HashMap::new();
     // 事件已按时间排好：只看当天前 1 天到当天结束这一段（跨午夜的前台区间要从前一天开始配对），不必每天扫全部记录
@@ -202,6 +201,18 @@ fn phone_day(ev: &[PhoneEv], date: NaiveDate, names: &HashMap<String, String>) -
         }
     }
     spans.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
+    spans
+}
+
+fn phone_day(ev: &[PhoneEv], date: NaiveDate, names: &HashMap<String, String>) -> Option<Value> {
+    if ev.is_empty() {
+        return None;
+    }
+    let (s, _) = day_bounds(date);
+    let stop = (s + Duration::hours(HARD_STOP as i64)).timestamp() as f64;
+    let dawn_end = (s + Duration::hours(5)).timestamp() as f64;
+    let synced = ev.iter().map(|x| x.t).fold(f64::MIN, f64::max);
+    let spans = phone_spans(ev, date);
     let mut pickups = 0;
     let mut last_end: Option<f64> = None;
     for (a, z, _) in &spans {
@@ -219,6 +230,19 @@ fn phone_day(ev: &[PhoneEv], date: NaiveDate, names: &HashMap<String, String>) -
         *hours.entry(format!("{h:02}")).or_default() += z - a;
     }
     let sessions = phone_sessions(&used, names);
+    // 按类别切开的时间线，和各类合计（按 app 逐个算，不按块的主类别）
+    let name_of = |b: &str| names.get(b).cloned().unwrap_or_else(|| b.to_string());
+    let group = |b: &str| beayy_summary::phone_group(b, &name_of(b));
+    let mut groups: BTreeMap<&str, f64> = BTreeMap::new();
+    for (b, v) in &by_app {
+        *groups.entry(group(b)).or_default() += v;
+    }
+    let iso = |t: f64| utc_iso(Utc.timestamp_opt(t as i64, 0).unwrap());
+    let blocks: Vec<Value> = beayy_summary::phone_blocks(&used.iter().map(|x| (*x).clone()).collect::<Vec<_>>(), &group)
+        .into_iter()
+        .filter(|x| x.sec >= BRIEF_SEC)
+        .map(|x| json!({"start": iso(x.start), "end": iso(x.end.ceil()), "sec": x.sec.round() as i64, "group": x.group, "apps": x.apps.iter().filter(|a| a.1 >= 1.0).map(|(b, v)| json!({"bundle_id": b, "name": name_of(b), "sec": v.round() as i64, "group": group(b)})).collect::<Vec<_>>()}))
+        .collect();
     let mut apps: Vec<(&str, f64)> = by_app.into_iter().filter(|(_, v)| *v >= 60.0).collect();
     apps.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap());
     Some(json!({
@@ -230,6 +254,8 @@ fn phone_day(ev: &[PhoneEv], date: NaiveDate, names: &HashMap<String, String>) -
         "hours": hours.into_iter().map(|(k, v)| (k, json!(v.round() as i64))).collect::<Map<_, _>>(),
         "synced_until": utc_iso(Utc.timestamp_opt(synced as i64, 0).unwrap()),
         "sessions": sessions,
+        "blocks": blocks,
+        "groups": groups.into_iter().filter(|x| x.1 >= 1.0).map(|(k, v)| json!({"name": k, "sec": v.round() as i64})).collect::<Vec<_>>(),
     }))
 }
 
@@ -1152,8 +1178,11 @@ fn summary_of(repo: &Option<PathBuf>, date: &str) -> Option<String> {
 /// 日／周／月总结：本机写的（Beayy/daily/<文件名>）为准；本机没有（手机、没开 app 的那几天）就用别的设备同步来的
 /// （devices/<设备>/daily/<文件名>），几台都有取最后改的
 pub fn daily_md(name: &str) -> Option<String> {
-    if let Ok(t) = fs::read_to_string(default_root().join("daily").join(name)) {
-        return Some(t);
+    // 测试版写在影子目录，那里没有的看正式的
+    for root in [beayy_core::data_root(), default_root()] {
+        if let Ok(t) = fs::read_to_string(root.join("daily").join(name)) {
+            return Some(t);
+        }
     }
     let mut best: Option<(std::time::SystemTime, PathBuf)> = None;
     for dev in fs::read_dir(default_root().join("devices")).into_iter().flatten().flatten() {
@@ -1186,15 +1215,9 @@ pub fn get_range(from: String, to: String) -> Result<Value, String> {
     let names = app_names();
     let ev = phone_events();
     let mut mine = self_segments();
-    // 电脑：数据包的为准，没有（或只到一半）用自采事件实时算；连带次日，算凌晨
+    // 电脑：同 get_day、list_days，自采记录为准（含同步来的别的电脑），自采以前的日子才用数据包
     let computer = |d: NaiveDate| -> Option<Value> {
-        let ds = d.format("%Y-%m-%d").to_string();
-        let pack = pack_of(&repo, &ds);
-        let pc = pack.as_ref().map(|p| p["computer"].clone()).filter(|c| !c["active_sec"].is_null());
-        match pc {
-            Some(c) if pack.as_ref().map(|p| p["partial"] != true).unwrap_or(false) => Some(c),
-            _ => live_computer(d).or(pc),
-        }
+        live_computer(d).or_else(|| pack_of(&repo, &d.format("%Y-%m-%d").to_string()).map(|p| p["computer"].clone()).filter(|c| !c["active_sec"].is_null()))
     };
     let mut days = vec![];
     let mut segs: Vec<Value> = vec![];
@@ -1342,6 +1365,9 @@ pub(crate) fn get_day_opt(date: String, online: bool) -> Value {
     segs.retain(|s| s["device"].as_str().map(|d| d == me).unwrap_or(true) || s["title"] != beayy_summary::IDLE_TITLE);
     let computers: BTreeSet<String> = segs.iter().filter_map(|s| s["device"].as_str().map(String::from)).collect();
     let segs = merge_idle(segs);
+    let phone = phone_day(phone_events().as_slice(), nd, &app_names());
+    let mut events = beayy_summary::Summarizer::new(default_root()).events_of(&beayy_core::data_root(), nd);
+    let review = beayy_summary::review(&mut events, phone.as_ref().and_then(|p| p["sessions"].as_array()).map_or(&[], |x| x.as_slice()));
     json!({
         "date": date,
         "pack": pack,
@@ -1349,10 +1375,12 @@ pub(crate) fn get_day_opt(date: String, online: bool) -> Value {
         "live": live,
         "work": work,
         "hours": hours,
+        "events": events,
+        "review": review,
         "segments": segs,
         "computers": computers,
         "device_names": beayy_sync::device_names(&beayy_core::data_root()),
-        "phone": phone_day(phone_events().as_slice(), nd, &app_names()),
+        "phone": phone,
         // 手机记录从哪来：有安卓设备就是安卓自己传的（页面不提「等苹果传来」）
         "phone_kind": if fs::read_dir(default_root().join("devices")).map(|r| r.filter_map(|e| e.ok()).any(|e| e.file_name().to_string_lossy().starts_with("android-"))).unwrap_or(false) { "android" } else { "iphone" },
         "speech": speech_day(nd),
@@ -1609,6 +1637,8 @@ pub fn delete_since(minutes: Option<i64>, today: Option<bool>) -> Result<usize, 
     } else {
         Utc::now() - Duration::minutes(minutes.unwrap_or(60).clamp(1, 24 * 60))
     };
+    #[cfg(not(beayy_mobile))]
+    crate::frames::delete_from(from);
     let first_seg = from - Duration::minutes(10);
     let mut removed = 0;
     let mut touched: Vec<String> = vec![];
@@ -1889,6 +1919,13 @@ pub fn merge_project(from: String, into: String) -> Result<(), String> {
 #[cfg_attr(not(beayy_mobile), tauri::command)]
 pub fn set_project_domain(project: String, domain: String) -> Result<(), String> {
     beayy_summary::Summarizer::new(default_root()).set_project_domain(&project, &domain)
+}
+
+/// 时间线上手改一张事件卡的标题、类型，标专注（focus）、分心（slip）或都不是（none）；空＝这一项用自动的
+#[cfg_attr(not(beayy_mobile), tauri::command)]
+pub fn edit_event(date: String, start: String, end: String, title: String, activity: String, mark: Option<String>, seen: Option<bool>) -> Result<(), String> {
+    let d = NaiveDate::parse_from_str(&date, "%Y-%m-%d").map_err(|e| e.to_string())?;
+    beayy_summary::Summarizer::new(default_root()).edit_event(&beayy_core::data_root(), d, &start, &end, &title, &activity, mark.as_deref().unwrap_or(""), seen.unwrap_or(false))
 }
 
 /// 首次引导里「测试一下」：用现在的网关、模型、密钥问一句

@@ -134,6 +134,33 @@ pub fn window_owner_at(x: f64, y: f64) -> Option<Pid> {
     None
 }
 
+/// 屏幕上的一个窗口。标题要有屏幕录制权限才读得到
+pub struct Win {
+    pub id: u32,
+    pub pid: Pid,
+    pub title: String,
+}
+
+/// 屏幕上的窗口，最上面的在前，含桌面、程序坞和菜单栏
+pub fn windows_on_screen() -> Vec<Win> {
+    let Some(list) = CF::owned(unsafe { CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly, 0) }) else { return vec![] };
+    let int = |d: CFTypeRef, key: CFStringRef| {
+        let mut n: i32 = 0;
+        let p = unsafe { CFDictionaryGetValue(d, key) };
+        (!p.is_null() && unsafe { CFNumberGetValue(p, kCFNumberSInt32Type, &mut n as *mut i32 as *mut _) } != 0).then_some(n)
+    };
+    (0..unsafe { CFArrayGetCount(list.ptr()) })
+        .filter_map(|i| {
+            let d = unsafe { CFArrayGetValueAtIndex(list.ptr(), i) };
+            if d.is_null() {
+                return None;
+            }
+            let (id, pid) = unsafe { (int(d, kCGWindowNumber)? as u32, int(d, kCGWindowOwnerPID)?) };
+            Some(Win { id, pid, title: string_of(unsafe { CFDictionaryGetValue(d, kCGWindowName) }).unwrap_or_default() })
+        })
+        .collect()
+}
+
 /// 前台 app 的进程号和 bundle id
 pub fn frontmost() -> Option<(Pid, String)> {
     objc2::rc::autoreleasepool(|_| {

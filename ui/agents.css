@@ -1,0 +1,71 @@
+/* 智能体页（agents.js）。全部收在 .ag 下面；唱片在深浅两种主题里都是黑的，盘面和弧在画布上，这里只管摆放、标签、指针和两张清单。 */
+.ag { --pop: #fffefb; --due: #d9603c; --wax: #0b0e0d; --cream: #f3efe3; display: grid; grid-template: "disc now" auto "disc list" minmax(0, 1fr) / minmax(0, 1fr) clamp(320px, 33%, 400px); gap: 16px 28px; height: calc(100vh - 118px); min-height: 540px; font-variant-numeric: tabular-nums; }
+.ag.solo { grid-template-areas: "disc list" "disc list"; }
+.ag [hidden] { display: none; }
+
+/* ---------- 唱片 ---------- */
+.ag-stage { grid-area: disc; position: relative; min-width: 0; border-radius: 18px; outline: none; touch-action: none; user-select: none; -webkit-user-select: none; }
+.ag-stage:focus-visible .ag-disc:not(.top) { outline: 2px solid var(--focus); outline-offset: 5px; }
+.ag-stage.drag { cursor: grabbing !important; }
+.ag-disc { position: absolute; top: 50%; left: 50%; width: calc(var(--R, 280px) * 2); height: calc(var(--R, 280px) * 2); transform: translate(-50%, -50%); border-radius: 50%; background: var(--wax); box-shadow: 0 1px 2px rgba(20,40,32,.35), 0 10px 22px rgba(20,40,32,.2), 0 34px 70px rgba(20,40,32,.26); }
+.ag-disc.top { background: none; box-shadow: none; pointer-events: none; }
+.ag-disc > canvas, .ag-spin, .ag-dust, .ag-arm, .ag-head, .ag-trail { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 50%; }
+.ag-spin, .ag-arm, .ag-head { will-change: transform; }
+.ag-spin { background: conic-gradient(from 20deg, transparent 0 4%, rgba(214,232,224,.07) 9%, transparent 15% 37%, rgba(214,232,224,.045) 43%, transparent 47% 61%, rgba(214,232,224,.06) 66%, transparent 73%); -webkit-mask: radial-gradient(closest-side, transparent 32%, #000 40% 94%, transparent 95%); mask: radial-gradient(closest-side, transparent 32%, #000 40% 94%, transparent 95%); }
+.ag-trail { opacity: 0; background: conic-gradient(from -34deg, rgba(243,239,227,0), rgba(243,239,227,.3) 34deg, transparent 34deg); -webkit-mask: radial-gradient(closest-side, transparent 33%, #000 36% 95%, transparent 96%); mask: radial-gradient(closest-side, transparent 33%, #000 36% 95%, transparent 96%); }
+.ag-line { position: absolute; left: calc(50% - .75px); top: 1%; width: 1.5px; height: 33%; background: linear-gradient(rgba(243,239,227,.95), rgba(243,239,227,.5)); }
+.ag-head i { position: absolute; left: calc(50% - 5px); top: -7px; width: 10px; height: 24px; border-radius: 4px; background: linear-gradient(90deg, #cfcabc, #fbf8ef 38%, #b9b4a6); box-shadow: 0 1px 4px rgba(0,0,0,.5), inset 0 0 0 .5px rgba(0,0,0,.25); }
+.ag-arcs { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.ag-live i { position: absolute; width: calc(var(--r) * 2 + 6px); height: calc(var(--r) * 2 + 6px); margin: calc(var(--r) * -1 - 3px) 0 0 calc(var(--r) * -1 - 3px); border-radius: 50%; box-shadow: 0 0 0 1.5px var(--c); pointer-events: none; animation: ag-beat 2.4s ease-out infinite; transition: opacity .2s; }
+.ag-live i.wait { --c: #ff8560; box-shadow: 0 0 0 2px var(--c); }
+@keyframes ag-beat { 0% { transform: scale(.86); opacity: 1; } 70%, 100% { transform: scale(1.75); opacity: 0; } }
+.ag-stage:is(.timed, .focus) .ag-live { display: none; }
+.ag-hrs span { position: absolute; transform: translate(-50%, -50%); font: 12px/16px var(--font-sans); color: var(--ink-3); pointer-events: none; }
+
+/* 标签：米色的纸，外圈项目、里圈两个应用，孔就是播放键 */
+.ag-label { position: absolute; top: 50%; left: 50%; width: 31.5%; height: 31.5%; transform: translate(-50%, -50%); overflow: visible; font-family: var(--font-sans); }
+.ag-label circle { fill: none; } .ag-label .paper { fill: var(--cream); } .ag-label .edge { stroke: rgba(60,50,30,.16); stroke-width: .8; } .ag-label .rail { stroke: rgba(60,50,30,.09); stroke-width: 9; }
+.ag-label .pj circle { stroke-width: 9; pointer-events: stroke; } .ag-stage:not(.timed) .ag-tot { pointer-events: auto; }
+.ag-label .ap { stroke-width: 2.6; stroke: #2d3531; } .ag-label .ap.codex { stroke: #b4ad9b; }
+.ag-label text { fill: #232a26; } .ag-label :is(.ag-tot, .ag-now) text { text-anchor: middle; } .ag-label .n { font-size: 25px; font-weight: 600; letter-spacing: -.02em; } .ag-label .u { font-size: 11px; font-weight: 500; letter-spacing: 0; } .ag-label .s { font-size: 11.5px; fill: #565d57; } .ag-label .ag-tot text.s { text-anchor: start; } .ag-label .s.w { fill: #c04e2b; }
+.ag-label .mk { color: #2d3531; } .ag-label .mk.codex { color: #8a8474; }
+.ag-label .lead text { fill: rgba(243,239,227,.82); pointer-events: auto; } .ag-label .lead path { fill: none; stroke: rgba(243,239,227,.34); stroke-width: 1; }
+.ag-label .lead, .ag-label .ag-tot, .ag-label .ag-now { transition: opacity .25s; } .ag-label .ag-now, .timed .ag-label .lead, .timed .ag-label .ag-tot { opacity: 0; } .timed .ag-label .ag-now { opacity: 1; }
+.ag-play { position: absolute; top: 50%; left: 50%; display: grid; place-items: center; width: 42px; height: 42px; margin: -21px 0 0 -21px; padding: 0; border: 0; border-radius: 50%; background: #1a201d; color: var(--cream); box-shadow: 0 0 0 1px rgba(0,0,0,.2), 0 0 0 3px #d8d2c2, inset 0 2px 5px rgba(0,0,0,.6); pointer-events: auto; cursor: pointer; transition: transform .15s, background-color .15s; }
+.ag-play .mx-ico { width: 17px; height: 17px; fill: currentColor; stroke-width: 1.5; } .ag-stage:not(.playing) .ag-play .mx-ico { transform: translateX(1px); }
+.ag-play:hover { background: #2f5746; transform: scale(1.06); } .ag-play:active { transform: scale(.96); }
+.ag-stage.none :is(.ag-play, .ag-arm, .ag-head) { display: none; }
+
+/* 四个读数在唱片的四个角 */
+.ag-figs > * { position: absolute; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; } .ag-figs .a { left: 0; top: 0; } .ag-figs .b { right: 0; top: 0; text-align: right; } .ag-figs .c { left: 0; bottom: 0; } .ag-figs .d { right: 0; bottom: 0; text-align: right; }
+.ag-figs b { display: block; font: 600 24px/30px var(--font-sans); letter-spacing: -.02em; color: var(--ink); } .ag-figs small { margin-left: 3px; font: 500 12px/16px var(--font-sans); letter-spacing: 0; color: var(--ink-2); }
+.ag-figs span { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; line-height: 18px; color: var(--ink-3); }
+.ag-figs i { width: 16px; height: 5px; border-radius: 3px; background: var(--ink-3); } .ag-figs i.w { height: 3px; border-radius: 0; background: radial-gradient(circle, var(--ink-3) 1.4px, transparent 1.6px) 0 50% / 5.3px 3px repeat-x; }
+.ag-figs button { cursor: pointer; } .ag-figs button:hover b { color: var(--brand); }
+
+/* 说明卡 */
+.ag-card { position: absolute; z-index: 5; box-sizing: border-box; width: 280px; padding: 14px 16px; border-radius: 14px; background: var(--pop); color: var(--ink); box-shadow: 0 0 0 1px rgba(20,40,32,.1), 0 12px 36px rgba(10,20,16,.34); font-size: 13px; line-height: 19px; pointer-events: none; animation: ag-in .14s ease-out; }
+@keyframes ag-in { from { opacity: 0; } }
+.ag-card b { display: block; font-size: 14px; line-height: 20px; font-weight: 600; } .ag-card p { display: flex; align-items: center; gap: 0 10px; margin: 4px 0 0; font-size: 12px; line-height: 18px; color: var(--ink-3); white-space: nowrap; } .ag-card p i { flex: none; width: 8px; height: 8px; margin-right: -4px; border-radius: 50%; background: var(--c); }
+.ag-card dl { margin: 0; } .ag-card dl div { display: grid; grid-template-columns: 52px minmax(0, 1fr); margin-top: 8px; } .ag-card dt { color: var(--ink-3); } .ag-card dd { margin: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+
+/* ---------- 清单 ---------- */
+.ag-now-card { grid-area: now; display: flex; flex-direction: column; max-height: min(56vh, 440px); } .ag-list { grid-area: list; align-self: start; display: flex; flex-direction: column; min-height: 0; max-height: 100%; }
+.ag .rp-card h2 { flex: none; margin: 0; padding: 18px 20px 6px; font-size: 20px; line-height: 28px; } .ag .rp-card h2 b { color: var(--due); font-weight: 600; } .ag .rp-card h2:last-child { padding-bottom: 18px; }
+.ag .rp-card h3 { flex: none; margin: 0; padding: 14px 20px 4px; font: 600 14px/20px var(--font-sans); color: var(--ink-2); }
+.ag-rows { position: relative; min-height: 0; padding: 0 8px 10px; overflow-y: auto; scrollbar-width: none; } .ag-rows::-webkit-scrollbar { display: none; } .ag .rp-card .ag-rows + h3 { padding-top: 2px; }
+.ag-row { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 1px 10px; width: 100%; padding: 8px 12px; border: 0; border-radius: 10px; background: none; color: var(--ink); font: 14px/20px var(--font-sans); text-align: left; cursor: pointer; transition: opacity .2s, background-color .12s; }
+.ag-item { position: relative; } .ag-item .ag-go { position: absolute; right: 8px; bottom: 6px; width: 26px; height: 26px; color: var(--ink-3); opacity: 0; } .ag-go .mx-ico { width: 16px; height: 16px; } .ag-item.due .ag-go { opacity: 1; color: var(--due); } .ag-item:hover .ag-go, .ag-go:focus-visible { opacity: 1; } .ag-item .ag-go:hover { color: var(--ink); background: var(--selected); } .ag-item:has(.ag-go) .p { padding-right: 26px; }
+.ag-row .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; } .ag-row em { font-style: normal; font-size: 13px; color: var(--ink-2); white-space: nowrap; } .ag-row.waiting em { color: var(--due); font-weight: 500; }
+.ag-row .q, .ag-row .p { grid-column: 2 / -1; } .ag-row .q { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin: 1px 0 2px; font-size: 13px; line-height: 19px; color: var(--ink-2); } .ag-row .p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; line-height: 17px; color: var(--ink-3); } .ag-row .p i { margin-left: 8px; font-style: normal; }
+.ag-row.on { background: var(--selected); } .ag-row.live { background: var(--hover); } .ag:has(> .timed) .ag-list .ag-row:not(.live) { opacity: .5; }
+.ag-mk { width: 12px; height: 12px; overflow: visible; } .ag-mk.on { box-sizing: border-box; width: 20px; height: 20px; padding: 4px; border-radius: 50%; background: var(--c); color: #10201a; }
+.ag .ag-none { margin: 0; padding: 20px; font-size: 14px; line-height: 22px; color: var(--ink-2); }
+
+/* 窄：谁在等你、唱片、清单，从上到下 */
+.ag.slim { grid-template: "now" auto "disc" auto "list" auto / minmax(0, 1fr); height: auto; } .ag.slim.solo { grid-template: "disc" auto "list" auto / minmax(0, 1fr); }
+.ag.slim .ag-stage { height: min(100vh - 150px, 600px); } .ag.slim .ag-now-card { max-height: none; }
+
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .ag { --pop: #28302d; --due: #ef8a68; } :root:not([data-theme="light"]) .ag-disc:not(.top) { box-shadow: 0 0 0 1px rgba(255,255,255,.05), 0 30px 70px rgba(0,0,0,.5); } }
+:root[data-theme="dark"] .ag { --pop: #28302d; --due: #ef8a68; } :root[data-theme="dark"] .ag-disc:not(.top) { box-shadow: 0 0 0 1px rgba(255,255,255,.05), 0 30px 70px rgba(0,0,0,.5); }
+@media (prefers-reduced-motion: reduce) { .ag *, .ag { animation: none !important; transition: none !important; } }

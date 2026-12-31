@@ -4,13 +4,16 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod agents;
 mod amap;
 mod bills;
+mod brief;
 mod money;
 mod storage;
 mod daily;
 mod data;
 mod fonts;
+mod frames;
 mod games;
 mod health;
 mod icons;
@@ -93,9 +96,18 @@ async fn get_status(state: tauri::State<'_, Arc<AppState>>) -> Result<Value, Str
         "device": state.log.device,
         "version": env!("CARGO_PKG_VERSION"),
         "shadow": shadow_mode(),
+        "agents": agents::has_logs(),
+        "fed": !shadow_mode() || formal_recording(),
         // 本机 MCP 服务就是这个程序加 --mcp（设置里给 AI 接入的命令）
         "exe": std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default(),
     }))
+}
+
+/// 测试版的卡片是从正式版的记录切出来的：正式版 3 分钟内有没有写过事件（心跳每分钟一条）
+fn formal_recording() -> bool {
+    let segs = beayy_core::default_root().join("devices").join(local_device()).join("segments");
+    let last = std::fs::read_dir(segs).ok().and_then(|d| d.flatten().map(|e| e.path()).max());
+    last.and_then(|p| std::fs::metadata(p.join("events.jsonl")).ok()).and_then(|m| m.modified().ok()).and_then(|t| t.elapsed().ok()).is_some_and(|a| a.as_secs() < 180)
 }
 
 fn capturing() -> bool {
@@ -206,7 +218,80 @@ fn open_main(app: &AppHandle) {
     // 墨线约定：标题栏并进侧栏顶部，系统窗口按钮叠在侧栏左上角（页面让出 72 像素）
     #[cfg(target_os = "macos")]
     let builder = builder.title_bar_style(tauri::TitleBarStyle::Overlay).hidden_title(true);
-    let _ = builder.build();
+    let w = builder.build();
+    #[cfg(target_os = "macos")]
+    if let Ok(w) = w {
+        let _ = w.with_webview(|v| full_rate(v.inner() as *mut _));
+        fingers(app);
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = w;
+}
+
+/// 触控板上手指放下、抬起，网页自己收不到（抬起后的惯性和手指在动长得一样），这里告诉它：滑卡片抬手才算。
+/// 只在变化时说一声：1 放下、0 抬起、2 没有手指的滚轮。监听装一次，跟着进程走
+#[cfg(target_os = "macos")]
+fn fingers(app: &AppHandle) {
+    use objc2::{class, msg_send, runtime::AnyObject};
+    use std::sync::{atomic::{AtomicI8, Ordering}, Once};
+    static ONCE: Once = Once::new();
+    static LAST: AtomicI8 = AtomicI8::new(-1);
+    let app = app.clone();
+    ONCE.call_once(move || {
+        let see = block2::RcBlock::new(move |e: *mut AnyObject| -> *mut AnyObject {
+            let (phase, coast): (usize, usize) = unsafe { (msg_send![e, phase], msg_send![e, momentumPhase]) };
+            // NSEventPhase：began 1、stationary 2、changed 4、ended 8、cancelled 16、mayBegin 32
+            let now = if coast != 0 || phase & 24 != 0 { 0 } else if phase & 7 != 0 { 1 } else if phase == 0 { 2 } else { return e };
+            if LAST.swap(now, Ordering::Relaxed) != now {
+                if let Some(w) = app.get_webview_window("main") {
+                    let _ = w.eval(format!("window.__pad&&__pad({now})"));
+                }
+            }
+            e
+        });
+        const SCROLL_WHEEL: u64 = 1 << 22;
+        let _: *mut AnyObject = unsafe { msg_send![class!(NSEvent), addLocalMonitorForEventsMatchingMask: SCROLL_WHEEL, handler: &*see] };
+    });
+}
+
+/// 触控板轻震一下：滑卡片过线时用。没有震动的触控板、鼠标上什么也不发生
+#[tauri::command]
+fn tap() {
+    #[cfg(target_os = "macos")]
+    unsafe {
+        use objc2::{class, msg_send, runtime::AnyObject};
+        let p: *mut AnyObject = msg_send![class!(NSHapticFeedbackManager), defaultPerformer];
+        let _: () = msg_send![p, performFeedbackPattern: 1isize, performanceTime: 1usize];
+    }
+}
+
+/// 网页画面默认锁在 60 帧，120Hz 的屏上拖卡片会一顿一顿：关掉这条限制。系统没有这个开关就不动
+#[cfg(target_os = "macos")]
+fn full_rate(view: *mut objc2::runtime::AnyObject) {
+    use objc2::{msg_send, runtime::AnyObject, sel};
+    unsafe {
+        let cfg: *mut AnyObject = msg_send![view, configuration];
+        let prefs: *mut AnyObject = msg_send![cfg, preferences];
+        if prefs.is_null() {
+            return;
+        }
+        let cls = (*prefs).class();
+        let set: bool = msg_send![prefs, respondsToSelector: sel!(_setEnabled:forFeature:)];
+        let list: bool = msg_send![cls, respondsToSelector: sel!(_features)];
+        if !set || !list {
+            return;
+        }
+        let all: *mut AnyObject = msg_send![cls, _features];
+        let n: usize = msg_send![all, count];
+        for i in 0..n {
+            let f: *mut AnyObject = msg_send![all, objectAtIndex: i];
+            let key: *mut AnyObject = msg_send![f, key];
+            let c: *const std::os::raw::c_char = msg_send![key, UTF8String];
+            if !c.is_null() && std::ffi::CStr::from_ptr(c).to_bytes() == b"PreferPageRenderingUpdatesNear60FPSEnabled" {
+                let _: () = msg_send![prefs, _setEnabled: false, forFeature: f];
+            }
+        }
+    }
 }
 
 fn permission_line() -> String {
@@ -381,6 +466,23 @@ fn main() {
         }
         return;
     }
+    if args.get(1).map(|a| a == "--brief").unwrap_or(false) {
+        // 调试用：写某天早上的早报（默认今天）并打印
+        let d = args.get(2).and_then(|s| chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d").ok()).unwrap_or_else(|| chrono::Local::now().date_naive());
+        match brief::generate(d) {
+            Ok(v) => println!("{}", serde_json::to_string_pretty(&v).unwrap_or_default()),
+            Err(e) => eprintln!("{e}"),
+        }
+        return;
+    }
+    if args.get(1).map(|a| a == "--events").unwrap_or(false) {
+        // 调试用：把某天的摘要按事切成卡片（写到数据根的 events/，测试时配 BEAYY_SHADOW=1）
+        let d = args.get(2).and_then(|s| chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d").ok()).unwrap_or_else(|| chrono::Local::now().date_naive());
+        let sm = beayy_summary::Summarizer::new(beayy_core::default_root());
+        sm.events_update(&data_root(), d, 12, 0, |l| println!("{l}"));
+        println!("{d} 类型改了 {} 张", sm.events_retype(&data_root(), d));
+        return;
+    }
     if args.get(1).map(|a| a == "--summary-tag").unwrap_or(false) {
         // 一次性：给还没有「类型＋项目」标签的旧摘要补上，再生成缺的小时摘要
         let sm = beayy_summary::Summarizer::new(beayy_core::default_root());
@@ -479,6 +581,8 @@ fn main() {
             Some("recent_events") => data::recent_events(args.get(3).cloned().unwrap_or_default(), None, Some(5), None).unwrap_or_else(|e| json!({ "error": e })),
             Some("place_stats") => data::place_stats(None),
             Some("get_range") => data::get_range(args.get(3).cloned().unwrap_or_default(), args.get(4).cloned().unwrap_or_default()).unwrap_or_else(|e| json!({ "error": e })),
+            Some("get_charts") => data::charts::get_charts(args.get(3).cloned().unwrap_or_default(), args.get(4).cloned().unwrap_or_default()).unwrap_or_else(|e| json!({ "error": e })),
+            Some("get_agents") => agents::get_agents(args.get(3).cloned().unwrap_or_default()).unwrap_or_else(|e| json!({ "error": e })),
             Some("get_week") => daily::get_week(args.get(3).cloned().unwrap_or_default()).unwrap_or_else(|e| json!({ "error": e })),
             Some("get_month") => daily::get_month(args.get(3).cloned().unwrap_or_default()).unwrap_or_else(|e| json!({ "error": e })),
             Some("list_portraits") => profile::list_portraits(),
@@ -486,6 +590,7 @@ fn main() {
             Some("get_me") => profile::get_me(args.get(3).cloned(), None).unwrap_or_else(|e| json!({ "error": e })),
             Some("get_quiz") => profile::get_quiz(),
             Some("llm_usage") => data::llm_usage(),
+            Some("get_icons") => json!(tauri::async_runtime::block_on(icons::get_icons(args.get(3).map(|x| x.split(',').map(String::from).collect()).unwrap_or_default(), args.get(4).is_some_and(|x| x == "1")))),
             Some("get_bills") => money::get_bills(args.get(3).cloned()),
             Some("money_overview") => money::money_overview(args.get(3).cloned()),
             Some("games_overview") => games::games_overview(args.get(3).cloned()),
@@ -509,7 +614,7 @@ fn main() {
             Some("amap_js") => tauri::async_runtime::block_on(amap::amap_js_config()).as_object().map(|o| json!(o.keys().collect::<Vec<_>>())).unwrap_or(json!(null)),
             Some("sync_usage") => beayy_sync::usage(&beayy_core::data_root()).unwrap_or_else(|e| json!({ "error": e })),
             Some("ticket") => beayy_sync::ticket(&beayy_core::data_root()).map(|(t, exp)| json!({ "len": t.len(), "expires": exp })).unwrap_or_else(|e| json!({ "error": e })),
-            _ => json!({"error": "用法：--dump list_days|get_day 日期|get_range 起 止|get_week 日期|get_month 日期|list_portraits|get_portrait [期] [版]|get_me [期]|get_quiz|llm_usage|get_settings|get_rules|place_stats"}),
+            _ => json!({"error": "用法：--dump list_days|get_day 日期|get_range 起 止|get_charts 起 止|get_agents 日期|get_week 日期|get_month 日期|list_portraits|get_portrait [期] [版]|get_me [期]|get_quiz|llm_usage|get_settings|get_rules|place_stats"}),
         };
         println!("{}", serde_json::to_string_pretty(&out).unwrap());
         return;
@@ -524,9 +629,9 @@ fn main() {
             get_status, phone_read_now, set_paused, set_login_item, quit_app, open_permission, open_data_dir, dev_report,
             data::list_days, data::get_day, data::get_rules, data::save_rules,
             data::get_settings, data::save_settings, storage::storage_stats, data::llm_status, data::set_api_key, data::set_relay_token, data::delete_since, data::list_devices, data::rename_device, data::set_place_label, data::recent_events, data::set_place_pick, data::clear_place_pick, data::list_place_labels, data::place_stats, data::edit_place_label, amap::set_amap_key, amap::amap_around, amap::amap_search, amap::amap_map, amap::amap_js_config, amap::set_amap_js, icons::get_icons, daily::generate_daily, daily::daily_status, daily::get_week, daily::generate_weekly, daily::get_month, daily::generate_monthly, profile::get_portrait,
-            profile::get_me, profile::save_share_image, profile::list_portraits, profile::save_feedback, profile::get_quiz, profile::save_quiz, profile::regenerate_portrait, tune::preview_focus, tune::preview_style, tune::ai_write_note, data::get_range, data::llm_usage, data::test_model, fonts::list_fonts,
+            profile::get_me, profile::save_share_image, profile::list_portraits, profile::save_feedback, profile::get_quiz, profile::save_quiz, profile::regenerate_portrait, tune::preview_focus, tune::preview_style, tune::ai_write_note, data::get_range, data::charts::get_charts, agents::open_agent, agents::get_agents, data::llm_usage, data::test_model, fonts::list_fonts,
             bills::import_bills, bills::pick_bill_files, bills::rebuild_bills, bills::delete_bill_import, money::get_bills, money::get_bill, money::set_bill_class, money::classify_bills_ai, money::money_overview, money::generate_money_insight, games::games_overview, games::get_game, games::game_icons,
-            data::get_profile, data::save_profile, data::list_projects, data::merge_project, data::set_project_domain,
+            data::get_profile, data::save_profile, data::list_projects, data::merge_project, data::set_project_domain, data::edit_event, frames::frames_state, frames::set_frames, frames::clear_frames, frames::get_frames, frames::get_frame, brief::get_brief, brief::generate_brief, brief::brief_image, brief::mark_brief, brief::brief_handoff, brief::brief_open, tap,
             sync::sync_status, sync::sync_now,
             sync::account_signup, sync::account_login, sync::account_claim, sync::account_recover, sync::account_password,
             sync::account_info, sync::account_remove_device, sync::account_logout, sync::account_service_login, sync::account_service_signup, sync::account_service_recover, sync::account_service_logout, sync::account_stop_sync, sync::account_recovery_code, sync::signup_info, sync::folder_state, sync::folder_create, sync::folder_join, sync::folder_recover, sync::pick_folder,
@@ -569,6 +674,10 @@ fn main() {
             summarizer::start(state.log.clone(), state.paused.clone());
             // 日总结：每天 21:30 写当天，次日 0:15 重写前一天
             daily::start(state.paused.clone());
+            // 画面回放：默认关，开了每分钟截一张
+            frames::start(state.paused.clone());
+            // 早报：每天早上 5 点以后写一份
+            brief::start(state.paused.clone());
             // 多设备同步：每 5 分钟一轮（没开同步就什么都不做；测试版不同步）
             sync::start(state.log.clone());
             // 自动更新：启动 1 分钟后查，之后每小时、打开主窗口时也查；下好了由用户点「重启更新」（测试版不查）

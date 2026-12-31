@@ -11,7 +11,7 @@ fn tools() -> Value {
     json!([
         {"name": "list_days", "description": "每天概况，新的在前：date、computer_sec、phone_sec、line（日总结一句话）",
          "inputSchema": {"type": "object", "properties": {"limit": {"type": "integer", "description": "默认 14"}}}},
-        {"name": "get_day", "description": "一天的详情：电脑和手机时长、小时摘要、领域·项目、类型、手机 app、苹果健康、日总结",
+        {"name": "get_day", "description": "一天的详情：电脑和手机时长、做了哪些事（events：起止、标题、结果、专注或分心）、专注·中性·分心各多久、小时摘要、领域·项目、类型、手机 app、苹果健康、日总结",
          "inputSchema": {"type": "object", "properties": {"date": {"type": "string", "description": "YYYY-MM-DD 本地日期，默认今天"}}}},
         {"name": "search", "description": "在 10 分钟摘要里搜关键词，返回命中的时段",
          "inputSchema": {"type": "object", "properties": {"query": {"type": "string"}, "days": {"type": "integer", "description": "默认 30"}, "limit": {"type": "integer", "description": "默认 20"}}, "required": ["query"]}},
@@ -49,11 +49,18 @@ fn call(name: &str, args: &Value) -> Result<Value, String> {
             }
             let hours: Vec<Value> = d["hours"].as_array().cloned().unwrap_or_default().into_iter()
                 .filter(|h| h["title"] != "不在电脑前").map(|h| json!({"start": h["start"], "title": h["title"], "description": h["description"]})).collect();
+            // 和时间线上的卡片一一对应；state 换成一看就懂的词
+            let events: Vec<Value> = d["events"].as_array().cloned().unwrap_or_default().into_iter().map(|e| json!({
+                "start": e["start"], "end": e["end"], "title": e["title"], "summary": e["summary"], "done": e["done"], "project": e["project"], "activity": e["activity"], "active_sec": e["active_sec"],
+                "state": match e["state"].as_str() { Some("focus") => "focus", Some("slip") => "distracted", Some("mid") => "neutral", _ => "leisure" }, "reviewed": e["seen"] == true, "distracted_sec": e["slip_sec"],
+            })).collect();
             let out = json!({
                 "date": d["date"],
                 "computer": {"active_sec": d["live"]["active_sec"], "first": d["live"]["first"], "last": d["live"]["last"], "switches": d["live"]["switches"], "top_apps": d["live"]["apps"]},
-                "phone": {"total_sec": d["phone"]["total_sec"], "pickups": d["phone"]["pickups"], "top_apps": d["phone"]["apps"]},
+                "phone": {"total_sec": d["phone"]["total_sec"], "pickups": d["phone"]["pickups"], "top_apps": d["phone"]["apps"], "groups": d["phone"]["groups"], "blocks": d["phone"]["blocks"]},
                 "work": d["work"],
+                "review": {"focus_sec": d["review"]["focus_sec"], "neutral_sec": d["review"]["mid_sec"], "distracted_sec": d["review"]["slip_sec"]},
+                "events": events,
                 "hours": hours,
                 "health": if d["health"].is_null() { Value::Null } else { let mut h = d["health"].clone(); h.as_object_mut().map(|o| o.remove("sleep_blocks")); h },
                 "daily_summary": d["summary_md"],

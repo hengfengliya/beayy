@@ -36,6 +36,35 @@ SOFTWARE.
 - 用到：收支导入（`src-tauri/src/bills.rs`）参考了它认微信、支付宝账单表头和判断重复、退款的思路，没有拷代码。
 - 许可证：MIT。
 
+## AgentPlayback（JerryZLiu/AgentPlayback，Dayflow 的智能体页）
+
+- 用在哪：`ui/agents.js` 唱片盘面的打光、唱片参数和 Codex 图形改写自它；周报、月报的图参考 Dayflow 的样子，没有用它的代码。
+- 许可证：MIT，原文如下。
+
+```
+MIT License
+
+Copyright (c) 2026 Dayflow
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
 ## Lucide（lucide-icons/lucide）
 
 - 用到：网页界面（`ui/index.html`、`ui/app.js`）里的图标路径：panel-left、arrow-left、arrow-right、clock、file-text、list-checks、monitor-smartphone、chevron-down、settings、pause、play、folder、info、log-out、monitor、smartphone。

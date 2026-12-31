@@ -27,7 +27,7 @@ use std::time::Instant;
 pub static TAP_RUNNING: AtomicBool = AtomicBool::new(false);
 
 /// settings.json 里还没有 blacklist 时的默认值（和设置页显示的一致）
-const DEFAULT_BLOCKLIST: &[&str] = &["com.1password.1password"];
+pub const DEFAULT_BLOCKLIST: &[&str] = &["com.1password.1password"];
 
 /// 别的线程发给采集线程的消息
 pub enum Msg {

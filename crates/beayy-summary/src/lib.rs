@@ -25,6 +25,13 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
+mod events;
+mod phone;
+mod review;
+pub use events::WAIT_MIN as EVENTS_WAIT_MIN;
+pub use phone::{phone_blocks, phone_group};
+pub use review::{is_shell, review};
+
 const GATEWAY: &str = beayy_core::DEFAULT_GATEWAY;
 const MODEL: &str = beayy_core::DEFAULT_MODEL;
 const UA: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
@@ -421,34 +428,7 @@ impl Summarizer {
         ev.sort_by_key(ts);
         let stop = end.min(Utc::now());
 
-        // 在电脑前的区间
-        let mut spans = vec![];
-        let mut cur: Option<DateTime<Utc>> = None;
-        for e in &ev {
-            let t = ts(e);
-            let typ = ty(e);
-            if typ == "presence" {
-                if s(e, "state") == "active" {
-                    cur = cur.or(Some(t));
-                } else if let Some(c) = cur {
-                    let idle = e.get("idle_seconds").and_then(Value::as_f64).unwrap_or(IDLE_THRESHOLD as f64);
-                    spans.push((c, c.max(t - Duration::milliseconds((idle * 1000.0) as i64))));
-                    cur = None;
-                }
-            } else if LEAVE_TYPES.contains(&typ) && cur.is_some() {
-                spans.push((cur.unwrap(), t));
-                cur = None;
-            } else if BACK_TYPES.contains(&typ)
-                || (typ == "heartbeat" && s(e, "state") == "active" && s(e, "bundle_id") != "com.apple.loginwindow")
-            {
-                cur = cur.or(Some(t));
-            }
-        }
-        if let Some(c) = cur {
-            let last = ev.last().map(ts).unwrap_or(c);
-            spans.push((c, stop.min(last + Duration::seconds(60))));
-        }
-        let spans: Vec<_> = spans.into_iter().map(|(a, b)| (a.max(start), b.min(end))).filter(|(a, b)| b > a).collect();
+        let spans: Vec<_> = present(&ev, stop).into_iter().map(|(a, b)| (a.max(start), b.min(end))).filter(|(a, b)| b > a).collect();
 
         // 前台窗口点
         let points: Vec<(DateTime<Utc>, (String, String))> = ev
@@ -896,7 +876,7 @@ impl Summarizer {
     fn note_usage(&self, kind: &str, model: &str, usage: &Value) {
         let n = |k: &str| usage.get(k).and_then(Value::as_i64).unwrap_or(0);
         let line = json!({"at": Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true), "kind": kind, "model": model,
-            "official": self.official() && std::env::var("BEAYY_COMPARE_MODEL").map_or(true, |m| m.is_empty()), "in": n("prompt_tokens"), "out": n("completion_tokens")});
+            "official": self.official() && kind != "brief" && std::env::var("BEAYY_COMPARE_MODEL").map_or(true, |m| m.is_empty()), "in": n("prompt_tokens"), "out": n("completion_tokens")});
         let dir = self.root.join("logs");
         let _ = fs::create_dir_all(&dir);
         if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(dir.join("llm_usage.jsonl")) {
@@ -993,6 +973,50 @@ impl Summarizer {
                     }
                 }
                 Err(e) => err = e,
+            }
+        }
+        Err(format!("模型调用失败：{err}"))
+    }
+
+    /// 能不能联网：官方服务只转发对话，联网搜索要自己的网关
+    pub fn can_search(&self) -> bool {
+        api_key().is_ok()
+    }
+
+    /// 按 schema 出一个对象，search＝true 时模型可以搜索、打开网页。走网关的 Responses 接口。返回（对象，模型打开过的网址）
+    pub fn research(&self, kind: &str, model: &str, system: &str, user: &str, schema: &Value, search: bool) -> Result<(Value, Vec<String>), String> {
+        let (gateway, _) = self.settings();
+        let system = if self.out_lang() == "en" { format!("{system}\n{EN_NOTE}") } else { system.to_string() };
+        let mut body = json!({"model": model, "instructions": system, "input": user, "stream": false, "store": false, "reasoning": {"effort": "low"},
+            "text": {"format": {"type": "json_schema", "name": "answer", "strict": true, "schema": schema}}});
+        if search {
+            body["tools"] = json!([{"type": "web_search"}]);
+        }
+        let agent: ureq::Agent = beayy_sync::http_agent(ureq::Agent::config_builder()
+            .proxy(None)
+            .tls_config(beayy_core::tls!())
+            .timeout_global(Some(std::time::Duration::from_secs(280)))
+            .http_status_as_error(false)
+            .build());
+        let auth = format!("Bearer {}", api_key()?);
+        let mut err = String::new();
+        for _ in 0..2 {
+            let r = agent.post(format!("{}/responses", gateway.trim_end_matches('/')))
+                .header("User-Agent", UA)
+                .header("Authorization", &auth)
+                .send_json(&body)
+                .map_err(|e| e.to_string())
+                .and_then(|mut x| x.body_mut().read_json::<Value>().map_err(|e| e.to_string()));
+            let v = match r {
+                Ok(v) => v,
+                Err(e) => { err = e; continue }
+            };
+            let u = &v["usage"];
+            self.note_usage(kind, model, &json!({"prompt_tokens": u["input_tokens"], "completion_tokens": u["output_tokens"]}));
+            let (text, opened) = answer_of(&v);
+            match serde_json::from_str::<Value>(&text) {
+                Ok(j) if j.is_object() => return Ok((j, opened)),
+                _ => err = v["error"]["message"].as_str().map(String::from).unwrap_or_else(|| format!("模型没返回 JSON：{}", cut(&text, 200))),
             }
         }
         Err(format!("模型调用失败：{err}"))
@@ -1294,6 +1318,63 @@ pub fn canon_activity(raw: &str) -> String {
     OLD.iter().find(|(k, _)| s.contains(k)).map(|(_, v)| v.to_string()).unwrap_or_else(|| "其他".into())
 }
 
+/// 在电脑前的区间。每台电脑各算各的再合并：几台混着算时，一台关机没留下「离开」，会被别的电脑的心跳一直续下去。
+/// 有心跳的电脑（每分钟一条）断了 3 分钟以上，就算在最后一条之后离开
+fn present(ev: &[Ev], stop: DateTime<Utc>) -> Vec<(DateTime<Utc>, DateTime<Utc>)> {
+    let mut devs: Vec<(&str, Vec<&Ev>)> = vec![];
+    for e in ev {
+        let d = s(e, "device");
+        match devs.iter_mut().find(|x| x.0 == d) {
+            Some(x) => x.1.push(e),
+            None => devs.push((d, vec![e])),
+        }
+    }
+    let mut spans: Vec<(DateTime<Utc>, DateTime<Utc>)> = vec![];
+    for (_, ev) in &devs {
+        let beats = ev.iter().any(|e| ty(e) == "heartbeat");
+        let mut cur: Option<DateTime<Utc>> = None;
+        let mut last: Option<DateTime<Utc>> = None;
+        for e in ev {
+            let (t, typ) = (ts(e), ty(e));
+            if let (Some(c), Some(l)) = (cur, last) {
+                if beats && t - l > Duration::seconds(MAX_GAP) {
+                    spans.push((c, l + Duration::seconds(60)));
+                    cur = None;
+                }
+            }
+            last = Some(t);
+            if typ == "presence" {
+                if s(e, "state") == "active" {
+                    cur = cur.or(Some(t));
+                } else if let Some(c) = cur {
+                    let idle = e.get("idle_seconds").and_then(Value::as_f64).unwrap_or(IDLE_THRESHOLD as f64);
+                    spans.push((c, c.max(t - Duration::milliseconds((idle * 1000.0) as i64))));
+                    cur = None;
+                }
+            } else if LEAVE_TYPES.contains(&typ) && cur.is_some() {
+                spans.push((cur.unwrap(), t));
+                cur = None;
+            } else if BACK_TYPES.contains(&typ)
+                || (typ == "heartbeat" && s(e, "state") == "active" && s(e, "bundle_id") != "com.apple.loginwindow")
+            {
+                cur = cur.or(Some(t));
+            }
+        }
+        if let Some(c) = cur {
+            spans.push((c, stop.min(last.unwrap_or(c) + Duration::seconds(60))));
+        }
+    }
+    spans.sort();
+    let mut out: Vec<(DateTime<Utc>, DateTime<Utc>)> = vec![];
+    for (a, b) in spans {
+        match out.last_mut() {
+            Some(l) if a <= l.1 => l.1 = l.1.max(b),
+            _ => out.push((a, b)),
+        }
+    }
+    out
+}
+
 const ACTIVITY_GUIDE: &str = "    activity 只能填下面的二级类型（如「编码」「方案讨论」），不要只填一级（「创作」「决策」）。只看这段时间人在做什么、产出了什么，不看为了什么。按这个顺序判断，落进第一个符合的：
       1 创作——产出了东西：编码（写代码、调试、测试、部署，包括让 AI 写代码、改代码）、写作（文档、方案、报告、笔记、话术）、设计（界面、原型、图形、样式）、数据分析（写查询、做表格和报表、算数据）
       2 决策——没有直接产出，但形成了判断：方案讨论（和 AI 或自己推敲方案、比较做法、定下怎么做）、评审验收（看 AI 或别人的产出和进展，检查对不对、提修改意见、确认通过）
@@ -1308,6 +1389,19 @@ const ACTIVITY_GUIDE: &str = "    activity 只能填下面的二级类型（如�
 ";
 
 /// 总结用英文写时接在提示词后面：规定只能填中文选项的字段照原样，给人看的文字都用英文
+/// Responses 接口的返回：最后一条正文，和搜索时打开过的网址
+fn answer_of(v: &Value) -> (String, Vec<String>) {
+    let (mut text, mut opened) = (String::new(), vec![]);
+    for o in v["output"].as_array().into_iter().flatten() {
+        if o["type"] == "message" {
+            text = o["content"].as_array().into_iter().flatten().filter_map(|c| c["text"].as_str()).collect();
+        } else if o["type"] == "web_search_call" {
+            opened.extend(o["action"]["url"].as_str().map(String::from));
+        }
+    }
+    (text, opened)
+}
+
 const EN_NOTE: &str = "输出语言：英文（这一条优先于上面「全部用中文」的要求）。JSON 的字段名，以及 activity、domain 这类规定只能从中文选项里选的字段，照原样填中文；project 照「已有的项目名」的写法。除此之外所有给人看的文字（标题、描述、经过、线索、一句话、点评、做成了什么、偏离、明天等）都用英文（English）写，对用户用 you。引文用英文原文或通行英译，出处也写英文。";
 
 /// 接在用户自己写的要求前面：只调侧重和写法，JSON 字段、选项照上面的规定，免得下游（时间统计、总结页）读不出来
@@ -1849,6 +1943,13 @@ mod tests {
     use super::*;
 
     #[test]
+    fn answer_takes_the_last_message_and_opened_pages() {
+        let v = json!({"output": [{"type": "message", "content": [{"text": "我先查一下"}]}, {"type": "web_search_call", "action": {"type": "search", "query": "x"}},
+            {"type": "web_search_call", "action": {"type": "open_page", "url": "https://a.com/1"}}, {"type": "message", "content": [{"text": "{}"}]}]});
+        assert_eq!(answer_of(&v), ("{}".to_string(), vec!["https://a.com/1".to_string()]));
+    }
+
+    #[test]
     fn splitlines_like_python() {
         assert_eq!(split_lines("a\nb\r\nc\n"), vec!["a", "b", "c"]);
         assert_eq!(split_lines(""), Vec::<&str>::new());
@@ -1947,5 +2048,26 @@ mod tests {
         let hour = fs::read_to_string(s.rollup_dir().join("2026-10-16T06-00-00-1h.md")).unwrap();
         let _ = fs::remove_dir_all(&root);
         assert!(hour.contains("segments: [2026-10-16T06-00-00Z, 2026-10-16T06-30-00Z]"), "{hour}");
+    }
+
+    #[test]
+    fn a_machine_going_dark_stops_counting() {
+        let t0 = DateTime::parse_from_rfc3339("2026-12-29T16:00:00Z").unwrap().with_timezone(&Utc);
+        let at = |m: i64| t0 + Duration::minutes(m);
+        let e = |m: i64, dev: &str, typ: &str, state: &str| -> Ev {
+            serde_json::json!({"timestamp": at(m).format("%Y-%m-%dT%H:%M:%SZ").to_string(), "device": dev, "event_type": typ, "state": state}).as_object().cloned().unwrap()
+        };
+        // 一台用到第 10 分钟直接关机，另一台一直空着发心跳，第 100 分钟才有人用
+        let mut ev: Vec<Ev> = (0..=10).map(|m| e(m, "a", "heartbeat", "active")).collect();
+        ev.extend((0..100).map(|m| e(m, "b", "heartbeat", "idle")));
+        ev.push(e(100, "b", "presence", "active"));
+        ev.extend((101..=110).map(|m| e(m, "b", "heartbeat", "active")));
+        ev.sort_by_key(ts);
+        assert_eq!(present(&ev, at(200)), vec![(at(0), at(11)), (at(100), at(111))]);
+        // 两台同时用只算一份
+        let both: Vec<Ev> = (0..=5).flat_map(|m| [e(m, "a", "heartbeat", "active"), e(m, "b", "heartbeat", "active")]).collect();
+        assert_eq!(present(&both, at(200)), vec![(at(0), at(6))]);
+        // 没有心跳的早期记录不按断档切
+        assert_eq!(present(&[e(0, "a", "presence", "active"), e(30, "a", "screen.locked", "")], at(200)), vec![(at(0), at(30))]);
     }
 }

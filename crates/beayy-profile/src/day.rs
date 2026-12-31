@@ -60,7 +60,7 @@ const ENTERTAINMENT: &[&str] = &[
     "game",
 ];
 /// 沟通类 app（聊天、邮件、会议）：bundle id、包名或 app 名里含这些（小写）
-const COMM: &[&str] = &[
+pub const COMM: &[&str] = &[
     "com.tencent.xin",
     "com.tencent.mm",
     "wechat",
@@ -95,7 +95,12 @@ const COMM: &[&str] = &[
     "mail",
 ];
 
-fn has_any(s: &str, keys: &[&str]) -> bool {
+/// 手机上这个 app 算不算消遣
+pub fn is_entertainment(id: &str) -> bool {
+    has_any(id, ENTERTAINMENT)
+}
+
+pub fn has_any(s: &str, keys: &[&str]) -> bool {
     let s = s.to_lowercase();
     keys.iter().any(|k| s.contains(k))
 }
@@ -625,7 +630,7 @@ pub fn compute_day(inp: &DayInput) -> DayMetrics {
         let sessions = p["sessions"].as_array().cloned().unwrap_or_default();
         for s in &sessions {
             for a in s["apps"].as_array().into_iter().flatten() {
-                if has_any(a["bundle_id"].as_str().unwrap_or(""), ENTERTAINMENT) {
+                if is_entertainment(a["bundle_id"].as_str().unwrap_or("")) {
                     ent += num(&a["sec"]).unwrap_or(0.0);
                 }
             }
@@ -645,7 +650,7 @@ pub fn compute_day(inp: &DayInput) -> DayMetrics {
         if sessions.is_empty() {
             // 老的汇总没有会话：娱乐类按 app 合计算，夜间、短时拿起算不出
             for a in p["apps"].as_array().into_iter().flatten() {
-                if has_any(a["bundle_id"].as_str().unwrap_or(""), ENTERTAINMENT) {
+                if is_entertainment(a["bundle_id"].as_str().unwrap_or("")) {
                     ent += num(&a["sec"]).unwrap_or(0.0);
                 }
             }

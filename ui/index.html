@@ -12,7 +12,6 @@
     // 主题和侧栏收起状态先于样式生效，免得闪一下
     try {
       const t = localStorage.getItem("theme"); if (t) document.documentElement.dataset.theme = t;
-      if (localStorage.getItem("side") === "collapsed") document.documentElement.dataset.side = "collapsed";
     } catch (e) {}
     if (window.__TAURI__) document.documentElement.classList.add("is-tauri");
     // Windows 用系统标题栏，左上角没有红绿灯，侧栏顶上那组按钮不用让位置
@@ -21,6 +20,7 @@
   <link rel="stylesheet" href="vendor/moxian/tokens.css">
   <link rel="stylesheet" href="vendor/moxian/bundle.css">
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="agents.css">
   <script>
     // 设置里自己选的字体（存本机 localStorage，{family, name}）：排在默认字体前面，缺的字照样退回默认（中文不会掉到宋体）。
     // 放在样式后面：先读出令牌里的默认字体，再盖上去，免得闪一下
@@ -44,34 +44,27 @@
 <body>
   <div class="shell">
     <aside class="mx-side" id="side">
-      <!-- 顶上这一行只留给窗口按钮和工具条（照 Claude：红绿灯右边是 收起、后退、前进），可拖动窗口 -->
+      <!-- 顶上这一行只留给窗口按钮，可拖动窗口 -->
       <div class="mx-side-head" data-tauri-drag-region></div>
       <nav class="mx-nav" id="nav">
-        <a href="#/today" data-page="today" title="今天"><svg class="mx-ico lu" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg><span>今天</span></a>
-        <a href="#/summary" data-page="summary" title="总结"><svg class="mx-ico lu" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg><span>总结</span></a>
+        <a href="#/today" data-page="today" title="时间线"><svg class="mx-ico lu" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg><span>时间线</span></a>
+        <a href="#/summary" data-page="summary" title="日报"><svg class="mx-ico lu" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg><span>日报</span></a>
+        <a href="#/week" data-page="week" title="周报"><svg class="mx-ico lu" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M8 2v4"/><path d="M16 2v4"/><path d="M3 10h18"/><path d="M8 17v-3"/><path d="M12 17v-1"/><path d="M16 17v-4"/></svg><span>周报</span></a>
+        <a href="#/agents" data-page="agents" title="智能体" hidden><svg class="mx-ico lu" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="2.5"/><path d="M12 5.5a6.5 6.5 0 0 1 6.5 6.5"/><path d="M5.5 12a6.5 6.5 0 0 0 6.5 6.5"/></svg><span>智能体</span></a>
         <a href="#/me" data-page="me" title="我"><svg class="mx-ico lu" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M20 21a8 8 0 0 0-16 0"/></svg><span>我</span></a>
         <a href="#/money" data-page="money" title="收支" hidden><svg class="mx-ico lu" viewBox="0 0 24 24"><path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/></svg><span>收支</span></a>
         <a href="#/games" data-page="games" title="游戏" hidden><svg class="mx-ico lu" viewBox="0 0 24 24"><line x1="6" x2="10" y1="11" y2="11"/><line x1="8" x2="8" y1="9" y2="13"/><line x1="15" x2="15.01" y1="12" y2="12"/><line x1="18" x2="18.01" y1="10" y2="10"/><path d="M17.32 5H6.68a4 4 0 0 0-3.978 3.59c-.006.052-.01.101-.017.152C2.604 9.416 2 14.456 2 16a3 3 0 0 0 3 3c1 0 1.5-.5 2-1l1.414-1.414A2 2 0 0 1 9.828 16h4.344a2 2 0 0 1 1.414.586L17 18c.5.5 1 1 2 1a3 3 0 0 0 3-3c0-1.545-.604-6.584-.685-7.258-.007-.05-.011-.1-.017-.151A4 4 0 0 0 17.32 5z"/></svg><span>游戏</span></a>
+        <a href="#/settings" data-page="settings" title="设置"><svg class="mx-ico lu" viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg><span>设置</span><i class="me-dot" id="me-dot" hidden></i></a>
       </nav>
-      <div class="side-fill"></div>
-      <!-- 左下角照 Claude：头像＋名字·状态，点开向上弹出菜单（设置在这里，⌘, 直达） -->
-      <div class="mx-side-foot me-wrap">
-        <div class="mx-menu me-menu" role="menu" id="me-menu" hidden></div>
-        <button class="me" id="me" data-page="settings" aria-haspopup="menu" aria-expanded="false" title="账号与设置"><span class="avatar" id="me-avatar"></span><i class="me-dot" id="me-dot" hidden></i><span class="me-name"><span id="me-name"></span><span class="me-sub" id="me-sub"></span></span><svg class="mx-ico lu me-chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button>
-      </div>
     </aside>
-    <!-- 照 Claude：收起／展开侧栏、后退、前进，固定在红绿灯右边，侧栏收起时也在 -->
     <div class="titlebar" data-tauri-drag-region></div>
-    <div class="win-tools">
-      <button class="mx-iconbtn" id="side-toggle" aria-label="收起侧栏" title="收起侧栏"><svg class="mx-ico lu" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/></svg></button>
-      <button class="mx-iconbtn" id="go-back" aria-label="后退" title="后退"><svg class="mx-ico lu" viewBox="0 0 24 24"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg></button>
-      <button class="mx-iconbtn" id="go-fwd" aria-label="前进" title="前进"><svg class="mx-ico lu" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></button>
-    </div>
     <main class="body" id="main">
       <div class="page" id="app"></div>
     </main>
   </div>
   <script src="vendor/moxian/illus.js"></script>
+  <script src="charts.js"></script>
+  <script src="agents.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

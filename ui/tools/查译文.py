@@ -2,7 +2,7 @@
 """查英文译文：全 app 只有一张译文表 ui/locales/en.js（键是中文原句），这里把各处会显示给用户的中文都对一遍。
 
 查哪些：
-  - 网页：app.js 里 tr("…") 的原句、显示时查译文的固定词（总结的类型和领域，读 Rust 源码）、index.html 写死的字
+  - 网页：app.js、charts.js、agents.js 里 tr("…") 的原句、显示时查译文的固定词（总结的类型和领域，读 Rust 源码）、index.html 写死的字
   - Rust（src-tauri、crates、mobile、setup）：tr/tr_with/tr_msg 的原句，以及报错（Err、map_err、ok_or…）里的中文——
     报错照旧写中文原句，网页显示前查表（app.js 的 trMsg），{…} 部分当占位符对
   - 服务端（server/*.py）：返回的 "error" 里的中文（经 app 显示，同样查表）
@@ -99,7 +99,7 @@ def c_literals(text, lang):
         if lang == "rust" and c == "'":
             m = re.match(r"'(\\.|\\u\{[0-9a-fA-F]+\}|[^\\'])'", text[i:])
             i += len(m.group(0)) if m else 1; continue
-        raw = re.match(r'r(#*)"', text[i:]) if lang == "rust" and c == "r" and (i == 0 or not (text[i - 1].isalnum() or text[i - 1] == "_")) else None
+        raw = re.match(r'r(#*)"', text[i:]) if lang == "rust" and c == "r" and (i == 0 or not (text[i - 1].isalnum() or text[i - 1] == "_") or re.search(r"(?<![A-Za-z0-9_])b$", text[max(0, i - 2):i])) else None
         if raw:
             close = '"' + raw.group(1); start = i + len(raw.group(0)); j = text.find(close, start)
             val = text[start:j]; out.append((line, val, text[max(0, i - 240):i])); line += text[i:j].count("\n"); i = j + len(close); continue
@@ -205,7 +205,7 @@ def main():
     en = load_en()
     en_norm = {norm(k) for k in en}
     skip = load_skip()
-    js = (UI / "app.js").read_text(encoding="utf-8")
+    js = "\n".join((UI / f).read_text(encoding="utf-8") for f in ("app.js", "charts.js", "agents.js"))
     keys = {json.loads('"' + m + '"') for m in TR.findall(js)} | data_words()
     html_keys = set()
     for no, line in code_lines((UI / "index.html").read_text(encoding="utf-8")):

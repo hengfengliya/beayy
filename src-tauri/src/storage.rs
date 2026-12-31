@@ -6,7 +6,7 @@ use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::path::Path;
 
-fn dir_size(p: &Path) -> u64 {
+pub(crate) fn dir_size(p: &Path) -> u64 {
     let Ok(rd) = std::fs::read_dir(p) else { return std::fs::metadata(p).map(|m| m.len()).unwrap_or(0) };
     rd.filter_map(|e| e.ok())
         .map(|e| if e.file_type().map(|t| t.is_dir()).unwrap_or(false) { dir_size(&e.path()) } else { e.metadata().map(|m| m.len()).unwrap_or(0) })
@@ -24,7 +24,8 @@ fn local(root: &Path) -> Value {
     let total = dir_size(root);
     let summaries = dir_size(&root.join("summaries"));
     let places = dir_size(&root.join("places"));
-    let known: u64 = cats.values().sum::<u64>() + summaries + places;
+    let frames = dir_size(&root.join("frames"));
+    let known: u64 = cats.values().sum::<u64>() + summaries + places + frames;
     let row = |key: &str, name: &str, bytes: u64, keep: &str| json!({"key": key, "name": name, "bytes": bytes, "keep": keep});
     json!({
         "path": root.to_string_lossy(),
@@ -35,6 +36,7 @@ fn local(root: &Path) -> Value {
             row("phone", "手机使用、停留点和健康", *cats.get("phone").unwrap_or(&0), "一直留着"),
             row("watch", "对话转写", *cats.get("watch").unwrap_or(&0), "一直留着"),
             row("places", "地点缓存", places, "一直留着"),
+            row("frames", "画面回放", frames, "留 7 天"),
             row("other", "其他", total.saturating_sub(known), "一直留着"),
         ],
     })

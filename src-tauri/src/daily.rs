@@ -4,7 +4,7 @@
 //! 每 10 分钟看一遍最近 7 天：缺的补上（app 没开、模型出错），数据晚到的（手机录音、屏幕使用时间隔几天才同步过来）重写（用官方模型时过完那天只因此重写一次）；
 //! 上一周过完写周总结，那周的日总结重写过就跟着重写；上个月过完写月总结（用那个月的周总结和每天的一句话），同样跟着重写。每次的结果记在 daily/state.json，失败按次数往后推着重试。页面上也可以随时生成。
 
-use beayy_core::default_root;
+use beayy_core::{data_root, default_root, shadow_mode};
 use beayy_core::i18n::{tr, tr_with};
 use chrono::{DateTime, Datelike, Duration, Local, NaiveDate, TimeZone, Timelike, Utc};
 use regex::Regex;
@@ -13,19 +13,24 @@ use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::PathBuf;
 
-/// 日总结的写法变了就加一：已有的最近 7 天按新写法重写一遍（2：材料里加了去了哪、对话）
-const VERSION: i64 = 2;
+/// 日总结的写法变了就加一：已有的最近 7 天按新写法重写一遍（2：材料里加了去了哪、对话；3：材料按事列，「做成了什么」只收有前后变化的）
+const VERSION: i64 = 3;
+
+/// 总结写在哪：正式版是数据根，测试版是影子目录（读的时候影子目录没有就看正式的，见 read_md）
+fn dir() -> PathBuf {
+    data_root().join("daily")
+}
 
 pub fn path_of(date: NaiveDate) -> PathBuf {
-    default_root().join("daily").join(format!("日总结_{}.md", date.format("%Y%m%d")))
+    dir().join(format!("日总结_{}.md", date.format("%Y%m%d")))
 }
 
 pub fn week_path(monday: NaiveDate) -> PathBuf {
-    default_root().join("daily").join(format!("周总结_{}.md", monday.format("%Y%m%d")))
+    dir().join(format!("周总结_{}.md", monday.format("%Y%m%d")))
 }
 
 pub fn month_path(first: NaiveDate) -> PathBuf {
-    default_root().join("daily").join(format!("月总结_{}.md", first.format("%Y%m")))
+    dir().join(format!("月总结_{}.md", first.format("%Y%m")))
 }
 
 pub fn first_of(date: NaiveDate) -> NaiveDate {
@@ -39,7 +44,7 @@ pub fn last_of(first: NaiveDate) -> NaiveDate {
 }
 
 /// 读一份总结：本机写的为准，没有就用别的设备同步来的（手机上全靠这个）
-fn read_md(p: &PathBuf) -> Option<String> {
+pub(crate) fn read_md(p: &PathBuf) -> Option<String> {
     crate::data::daily_md(&p.file_name()?.to_string_lossy())
 }
 
@@ -50,7 +55,7 @@ pub fn monday_of(date: NaiveDate) -> NaiveDate {
 // ---------- 每次写的结果：daily/state.json {"days": {日期: …}, "weeks": {周一: …}} ----------
 
 fn state_path() -> PathBuf {
-    default_root().join("daily").join("state.json")
+    dir().join("state.json")
 }
 
 fn read_state() -> Value {
@@ -65,7 +70,7 @@ fn note(kind: &str, key: &str, entry: Value) {
 }
 
 fn log_line(line: &str) {
-    let logs = default_root().join("logs");
+    let logs = data_root().join("logs");
     let _ = fs::create_dir_all(&logs);
     if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(logs.join("daily.log")) {
         let _ = writeln!(f, "{} {line}", Local::now().format("%Y-%m-%d %H:%M"));
@@ -220,7 +225,7 @@ const PROMPT: &str = "你是用户的日记助手。下面是用户今天的记�
   quote: 点评开头引的一句话，来源不限：古今中外的诗词、古文、小说、散文、戏剧、电影台词、名人语录都行，挑最贴今天的，别总在几首名诗里打转；只引确实存在、出处确定的，外文用通行的中文译文；不带引号，不带出处
   source: 这句话的出处，写成「作者《作品》」「《书名·篇名》」，语录没有作品的只写人名（外国人用通行中文译名），不带括号
   remark: 点评，60–100 字，像一位博览群书、说话风趣的老友在你日记旁写的批注：借 quote 这句话点评今天，时间花在哪、去了哪些地方、做成了什么、哪里偏离了。用比喻、对仗、反差制造趣味，要有文学色彩，不要写成流水账；只写材料里有的事，不编造、不说教、不刻薄、不吹捧；不要重复 quote，不要在首尾加引号
-  done: 2–5 条字符串，今天做成或推进了什么（写结果，不写过程）
+  done: 0–5 条字符串，今天做成了什么。只收有前后变化的：原来没有、没通、没定的，今天有了、通了、定了，写清是哪样东西、现在什么样。看了、聊了、问了、跟进了、还在等的都不算，宁可少写；一件都没有就空数组
   drift: 0–3 条字符串，偏离：没守住的规矩、熬夜、时间明显被不重要的事占掉；没有就空数组
   tomorrow: 1–3 条字符串，明天最值得做的事，从今天没做完的里挑
 材料最后如果列了「前后几天的点评已经引过」，quote 换一句：别出自同一篇、同一个人，意思也别相近；那几句如果多是中国古诗文，这次换个门类（现当代文学、外国文学、电影、名人语录等）。
@@ -336,7 +341,7 @@ fn roast_format(lv: &Level, len: &str, curse: usize) -> String {
 fn roast_day(sm: &beayy_summary::Summarizer, date: NaiveDate, material: &str, lv: &Level) -> Option<String> {
     let before: Vec<(NaiveDate, String)> = (1..=3i64).rev()
         .map(|k| date - Duration::days(k))
-        .filter_map(|d| fs::read_to_string(path_of(d)).ok().and_then(|t| section_of(&t, "棒喝")).map(|r| (d, r)))
+        .filter_map(|d| read_md(&path_of(d)).and_then(|t| section_of(&t, "棒喝")).map(|r| (d, r)))
         .collect();
     let knives: Vec<&(&str, &str)> = KNIVES.iter()
         .filter(|(k, _)| match *k { "账本" => !before.is_empty(), "原话" => material.contains("录音转写"), _ => true })
@@ -353,7 +358,7 @@ fn roast_day(sm: &beayy_summary::Summarizer, date: NaiveDate, material: &str, lv
 
 /// 某周的棒喝：上周的棒喝一起给它，免得重样
 fn roast_week(sm: &beayy_summary::Summarizer, monday: NaiveDate, material: &str, lv: &Level) -> Option<String> {
-    let before = fs::read_to_string(week_path(monday - Duration::days(7))).ok().and_then(|t| section_of(&t, "棒喝"));
+    let before = read_md(&week_path(monday - Duration::days(7))).and_then(|t| section_of(&t, "棒喝"));
     let system = format!("{WEEK_ROAST}{}\n{}{}", lv.how, ROAST_HOW.replace("{nums}", "5"), roast_format(lv, lv.len.1, lv.curse.1));
     let used = before.as_ref().map(|r| format!("\n上周骂过：\n- {r}\n")).unwrap_or_default();
     let prev: Vec<String> = before.into_iter().collect();
@@ -650,6 +655,11 @@ fn day_input(date: NaiveDate) -> Result<DayInput, String> {
         stats.push(line.clone());
     }
     stats.extend(health_lines(&day["health"]));
+    // 本人过过一遍的日子，专注、分心才算数，写进总结；周报读的是日报，跟着有
+    if day["events"].as_array().is_some_and(|v| v.iter().any(|c| c["seen"] == true)) {
+        let r = |k: &str| dur(day["review"][k].as_f64().unwrap_or(0.0));
+        stats.push(format!("专注 {}，中性 {}，分心 {}（本人核对过）", r("focus_sec"), r("mid_sec"), r("slip_sec")));
+    }
     // 钱：导入过账单的日子（手机核心没有账单）
     #[cfg(not(beayy_mobile))]
     stats.extend(crate::money::day_line(date));
@@ -672,8 +682,22 @@ fn day_input(date: NaiveDate) -> Result<DayInput, String> {
             (text, desc, ok)
         })
         .collect();
+    let cards = day["events"].as_array().cloned().unwrap_or_default();
+    let events: Vec<String> = cards.iter()
+        .map(|c| {
+            let done: Vec<&str> = c["done"].as_array().map(|v| v.iter().filter_map(|x| x["text"].as_str()).collect()).unwrap_or_default();
+            let done = if done.is_empty() { String::new() } else { format!("（做成：{}）", done.join("；")) };
+            let also: Vec<&str> = c["also"].as_array().map(|v| v.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+            let also = if also.is_empty() { String::new() } else { format!("；同时：{}", also.join("；")) };
+            let (seen, st, slip) = (c["seen"] == true, c["state"].as_str().unwrap_or(""), dur(c["slip_sec"].as_f64().unwrap_or(0.0)));
+            let own = if seen && st == "focus" { "【本人标：专注】".to_string() } else if seen && st == "slip" { format!("【本人标：分心 {slip}】") } else { String::new() };
+            format!("{}–{} {}{own}：{}{done}{also}", hm(&c["start"]), hm(&c["end"]), c["title"].as_str().unwrap_or(""), c["summary"].as_str().unwrap_or(""))
+        })
+        .collect();
+    // 切好的卡片盖到哪一刻：后面的小时摘要照旧补上
+    let upto = cards.last().and_then(|c| c["end"].as_str()).unwrap_or("").to_string();
     let hours: Vec<String> = day["hours"].as_array().cloned().unwrap_or_default().iter()
-        .filter(|h| h["title"] != "不在电脑前")
+        .filter(|h| h["title"] != "不在电脑前" && h["start"].as_str().unwrap_or("") >= upto.as_str())
         .map(|h| {
             let t = h["start"].as_str().and_then(|s| DateTime::parse_from_rfc3339(s).ok()).map(|t| t.with_timezone(&Local).hour()).unwrap_or(0);
             format!("{t:02}:00 {}：{}", h["title"].as_str().unwrap_or(""), h["description"].as_str().unwrap_or(""))
@@ -681,7 +705,7 @@ fn day_input(date: NaiveDate) -> Result<DayInput, String> {
         .collect();
     // 当前这个小时还没有小时摘要：补上最近的 10 分钟摘要
     let recent: Vec<String> = day["segments"].as_array().cloned().unwrap_or_default().iter().rev()
-        .filter(|s| s["kind"] != "6h" && s["source"] == "beayy").take(6)
+        .filter(|s| s["kind"] != "6h" && s["source"] == "beayy" && s["start"].as_str().unwrap_or("") >= upto.as_str()).take(6)
         .map(|s| format!("{} {}：{}", s["start"].as_str().and_then(|x| DateTime::parse_from_rfc3339(x).ok()).map(|t| t.with_timezone(&Local).format("%H:%M").to_string()).unwrap_or_default(), s["title"].as_str().unwrap_or(""), s["description"].as_str().unwrap_or("")))
         .collect();
 
@@ -692,6 +716,9 @@ fn day_input(date: NaiveDate) -> Result<DayInput, String> {
     }
     if !rules.is_empty() {
         user += &format!("规矩：\n{}\n\n", rules.iter().map(|(t, d, ok)| format!("- {t}：{d}{}", match ok { Some(true) => "，守住了", Some(false) => "，没守住", None => "" })).collect::<Vec<_>>().join("\n"));
+    }
+    if !events.is_empty() {
+        user += &format!("按事：\n{}\n\n", events.join("\n"));
     }
     user += &format!("每小时：\n{}\n\n最近：\n{}\n", hours.join("\n"), recent.join("\n"));
     // 10 分钟摘要里单列的自定义段（设置 → AI → 摘要关注点）：小时摘要合并时会丢，原样给日总结
@@ -731,7 +758,7 @@ pub(crate) fn compose_day(date: NaiveDate, sm: &beayy_summary::Summarizer, roast
     let material = user.clone();
     // 前后 7 天的点评引过的句子：别天天引同一句
     let used: Vec<String> = (-7..=7i64).filter(|k| *k != 0)
-        .filter_map(|k| fs::read_to_string(path_of(date + Duration::days(k))).ok().and_then(|t| quote_of(&t)))
+        .filter_map(|k| read_md(&path_of(date + Duration::days(k))).and_then(|t| quote_of(&t)))
         .collect();
     if !used.is_empty() {
         user += &format!("\n前后几天的点评已经引过：\n- {}\n", used.join("\n- "));
@@ -781,7 +808,7 @@ const WEEK_PROMPT: &str = "你是用户的日记助手。下面是用户这一�
   quote: 点评开头引的一句话，来源不限：古今中外的诗词、古文、小说、散文、戏剧、电影台词、名人语录都行，挑最贴今天的，别总在几首名诗里打转；只引确实存在、出处确定的，外文用通行的中文译文，别和这周日总结里已经引过的重复；不带引号，不带出处
   source: 这句话的出处，写成「作者《作品》」「《书名·篇名》」，语录没有作品的只写人名（外国人用通行中文译名），不带括号
   remark: 这一周的点评，80–120 字，像一位博览群书、说话风趣的老友在你周记旁写的批注：借 quote 这句话点评这一周，时间、去处、做成的事和偏离。用比喻、对仗、反差制造趣味，要有文学色彩，不要写成流水账；只写材料里有的事，不编造、不说教、不刻薄、不吹捧；不要重复 quote，不要在首尾加引号
-  done: 3–6 条字符串，这周做成或推进了什么（写结果，不写过程；同一件事跨几天的合成一条）
+  done: 0–6 条字符串，这周做成了什么。只收有前后变化的：周初没有、没通、没定的，现在有了、通了、定了，写清是哪样东西、现在什么样；看了、聊了、跟进了、还在等的不算；同一件事跨几天的合成一条；一件都没有就空数组
   pattern: 1–3 条字符串，时间和作息的规律：时间主要花在哪、哪几天偏多偏少、熬夜和手机的情况
   drift: 0–3 条字符串，偏离：反复没守住的规矩、被不重要的事占掉的时间；没有就空数组
   next: 1–3 条字符串，下周最值得做的事，从这周没做完的里挑
@@ -825,7 +852,7 @@ pub fn generate_week(monday: NaiveDate) -> Result<String, String> {
 fn week_input(monday: NaiveDate) -> Result<(usize, String), String> {
     let days: Vec<(NaiveDate, String)> = (0..7)
         .map(|k| monday + Duration::days(k))
-        .filter_map(|d| fs::read_to_string(path_of(d)).ok().map(|t| (d, t)))
+        .filter_map(|d| read_md(&path_of(d)).map(|t| (d, t)))
         .collect();
     if days.is_empty() {
         return Err("这周还没有日总结".into());
@@ -912,14 +939,14 @@ fn write_month(first: NaiveDate) -> Result<String, String> {
     let last = last_of(first);
     let lines: Vec<(NaiveDate, String)> = (0..=(last - first).num_days())
         .map(|k| first + Duration::days(k))
-        .filter_map(|d| fs::read_to_string(path_of(d)).ok().and_then(|t| line_of(&t)).map(|l| (d, l)))
+        .filter_map(|d| read_md(&path_of(d)).and_then(|t| line_of(&t)).map(|l| (d, l)))
         .collect();
     if lines.is_empty() {
         return Err("这个月还没有日总结".into());
     }
     let mut user = String::new();
     for m in mondays_of(first) {
-        if let Ok(t) = fs::read_to_string(week_path(m)) {
+        if let Some(t) = read_md(&week_path(m)) {
             let body: String = t.lines().filter(|l| !l.starts_with('>') && !l.starts_with("# ")).collect::<Vec<_>>().join("\n");
             user += &format!("==== {} – {} 这一周 ====\n{}\n\n", m.format("%m-%d"), (m + Duration::days(6)).format("%m-%d"), body.trim());
         }
@@ -1125,6 +1152,10 @@ fn catch_up(today: NaiveDate) -> usize {
     }
     if n > 0 {
         return n; // 周总结刚重写过，月总结下一轮再看
+    }
+    // 测试版只重写日、周总结：月总结、画像用正式版写好的
+    if shadow_mode() {
+        return 0;
     }
     // 上个月：过完以后写；月初的几天上个月最后一周的周总结还会重写，跟着重写
     let prev = first_of(first_of(today) - Duration::days(1));
